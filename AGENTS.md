@@ -33,7 +33,7 @@ Changes to the code keep to these principles: a new environment variable, settin
 - **API docs:** Flasgger (OpenAPI 3.0); Swagger UI at `/api/docs/`, raw spec at `/api/openapi.json`
 - **Background jobs:** APScheduler inside the gunicorn workers, one leader per database
 - **Integrations:** boto3 (AWS runtime role, Secrets Manager, CloudWatch Logs, CodeCommit, collectors), requests (GitHub, platform checks), cryptography (Fernet for stored credentials)
-- **Images:** `public.ecr.aws/docker/library/python:3.12-slim` and `public.ecr.aws/docker/library/postgres:17`
+- **Images:** `public.ecr.aws/docker/library/python:3.12-slim` (pinned by digest; OS packages upgraded at each `OS_PATCH_LEVEL`) and `public.ecr.aws/docker/library/postgres:17`
 
 ## Development
 

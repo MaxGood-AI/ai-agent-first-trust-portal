@@ -9,12 +9,21 @@
 #   docker build --build-arg PORTAL_VERSION=$(git rev-parse --short HEAD) -t trust-portal .
 
 # Base images come from ECR Public (no Docker Hub rate limits in CI).
-FROM public.ecr.aws/docker/library/python:3.12-slim AS base
+# Changing the digest refreshes the base; the build cache is reused otherwise.
+FROM public.ecr.aws/docker/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# OS layer: Debian security updates. Changing OS_PATCH_LEVEL refreshes the
+# layer; the build cache is reused otherwise.
+ARG OS_PATCH_LEVEL=2026-11-29
+RUN echo "OS patch level ${OS_PATCH_LEVEL}" \
+    && apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system --gid 10001 portal \
     && useradd --system --uid 10001 --gid portal --home-dir /app --no-create-home \
