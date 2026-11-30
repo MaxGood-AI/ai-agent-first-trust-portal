@@ -30,6 +30,7 @@ Every function takes the acting member as an argument and checks it with
 
 import base64
 import binascii
+import logging
 import hashlib
 import os
 import re
@@ -41,6 +42,7 @@ from app.models.team_member import PERSON_ROLES
 from app.security import is_http_url
 from app.services import people_permissions as perms
 
+logger = logging.getLogger(__name__)
 PRIMARY_DEVICE = "primary-device"
 POLICIES_SUBJECT = "policies"
 DEFAULT_POLICY_CHANGE_DAYS = 30
@@ -48,6 +50,13 @@ MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_FIELD_CHARS = 1000
 MAX_NOTE_CHARS = 2000
 MAX_SYSTEMS = 100
+# A person holds at most this many devices unless the per_device requirement sets ``max_devices``.
+DEFAULT_MAX_DEVICES = 10
+MAX_WAIVER_REASON_CHARS = 2000
+FILE_EXTENSIONS = {
+    "image/png": (".png",), "image/jpeg": (".jpg", ".jpeg"), "image/gif": (".gif",), "image/webp": (".webp",),
+    "application/pdf": (".pdf",), "text/plain": (".txt",),
+}
 ALLOWED_FILE_TYPES = frozenset({
     "image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "text/plain",
 })
@@ -136,27 +145,39 @@ def _check_manager(member, manager_id):
     return manager.id
 
 
-def apply_person_fields(member, data, partial=True):
+def apply_person_fields(member, data, partial=True, actor=None):
     """Validate and apply the people fields in ``data`` to ``member`` (no commit).
 
     Recognised keys: ``job_role``, ``manager_id``, ``start_date``, ``end_date``, ``systems``.
     Only keys present in ``data`` change (``partial``), except that a new person takes all.
-    Raises :class:`PeopleError` on invalid input.
+    ``actor`` is the person making the change: nobody changes their own job role, systems,
+    manager or dates (403; another human compliance admin does). Raises :class:`PeopleError`
+    on invalid input; nothing is applied then.
     """
     if not member.is_person:
         raise PeopleError("only human and member accounts hold per-person items")
+    new = {}
     if "job_role" in data or not partial:
-        member.job_role = _clean_job_role(data.get("job_role"))
+        new["job_role"] = _clean_job_role(data.get("job_role"))
     if "manager_id" in data or not partial:
-        member.manager_id = _check_manager(member, data.get("manager_id"))
+        new["manager_id"] = _check_manager(member, data.get("manager_id"))
     if "start_date" in data or not partial:
-        member.start_date = parse_date(data.get("start_date"), "start_date")
+        new["start_date"] = parse_date(data.get("start_date"), "start_date")
     if "end_date" in data or not partial:
-        member.end_date = parse_date(data.get("end_date"), "end_date")
+        new["end_date"] = parse_date(data.get("end_date"), "end_date")
     if "systems" in data or not partial:
-        member.systems = _clean_systems(data.get("systems"))
-    if member.start_date and member.end_date and member.end_date < member.start_date:
+        new["systems"] = _clean_systems(data.get("systems"))
+    start = new.get("start_date", member.start_date)
+    end = new.get("end_date", member.end_date)
+    if start and end and end < start:
         raise PeopleError("end_date cannot be before start_date")
+    if actor is not None and actor.id == member.id:
+        changed = sorted(name for name, value in new.items() if value != getattr(member, name))
+        if changed:
+            raise PeopleError(f"you cannot change your own {', '.join(changed)}: another human "
+                              "compliance admin does", 403)
+    for name, value in new.items():
+        setattr(member, name, value)
 
 
 def known_job_roles() -> list:
@@ -219,8 +240,17 @@ def policy_state(rules) -> dict:
 
 
 def applies(requirement, member) -> bool:
-    """True when ``requirement`` is active and covers ``member``'s role and job role."""
-    if not requirement.active or not member.is_person or not member.is_active or member.is_expired:
+    """True when ``requirement`` is active and covers ``member``'s role and job role.
+
+    A deactivated person is covered by an offboarding requirement only (once they have an
+    ``end_date``); an active person by every requirement the roles select.
+    """
+    if not requirement.active or not member.is_person:
+        return False
+    if not member.is_active:
+        if requirement.phase != "offboarding" or member.end_date is None:
+            return False
+    elif member.is_expired:
         return False
     selector = requirement.rules.get("applies_to") or {}
     person_roles = selector.get("person_roles") or list(PERSON_ROLES)
@@ -232,6 +262,11 @@ def applies(requirement, member) -> bool:
     if requirement.phase == "offboarding" and member.end_date is None:
         return False
     return True
+
+
+def removed_by_admin(obligation) -> bool:
+    """True for an item an admin closed (device removal): it stays closed, with its waiver fields."""
+    return obligation.status == "not_applicable" and obligation.waived_by is not None
 
 
 def subject_keys(requirement, member, existing) -> list:
@@ -249,7 +284,10 @@ def subject_keys(requirement, member, existing) -> list:
         return list((rules.get("systems_by_role") or {}).get(member.job_role or "", []))
     if subject == "per_device":
         devices = [o.subject_key for o in existing if o.status != "not_applicable"]
-        return devices or [PRIMARY_DEVICE]
+        if devices:
+            return devices
+        # An admin removed every device: none is required until the person adds one.
+        return [] if any(removed_by_admin(o) for o in existing) else [PRIMARY_DEVICE]
     if subject == "policy_set":
         return [POLICIES_SUBJECT] if policy_state(rules)["policies"] else []
     return []
@@ -353,16 +391,26 @@ def _same(a, b) -> bool:
     return as_utc(a) == as_utc(b) if isinstance(a, (datetime, date)) or isinstance(b, (datetime, date)) else a == b
 
 
-def reconcile(now=None, rollup=True) -> dict:
+def reconcile(now=None, rollup=True, person=None) -> dict:
     """Create and close obligations from the roster and the requirements, refresh their
     stored state, and roll the result up into the tests. Writes only real differences;
     the caller commits. Returns counts (``created``, ``closed``, ``updated``, ``rollup``).
+
+    ``person`` limits the work to one person (after a change to that person); the rollup always
+    covers every test. An item an admin closed (a removed device) or waived keeps its status and
+    its waiver fields. A deactivated person with an ``end_date`` gets their offboarding items.
     """
     now = now or now_utc()
     requirements = PersonRequirement.query.filter_by(active=True).order_by(PersonRequirement.id).all()
-    people = TeamMember.query.filter(TeamMember.role.in_(PERSON_ROLES), TeamMember.is_active.is_(True)).all()
+    if person is not None:
+        people = [person] if person.is_person else []
+        obligations = PersonObligation.query.filter_by(member_id=person.id).all() if people else []
+    else:
+        people = TeamMember.query.filter(TeamMember.role.in_(PERSON_ROLES)).all()
+        people = [m for m in people if m.is_active or m.end_date is not None]
+        obligations = PersonObligation.query.all()
     stored = {}
-    for obligation in PersonObligation.query.all():
+    for obligation in obligations:
         stored.setdefault((obligation.member_id, obligation.requirement_id), []).append(obligation)
     policies_cache = {}
     counts = {"created": 0, "closed": 0, "updated": 0}
@@ -390,11 +438,14 @@ def reconcile(now=None, rollup=True) -> dict:
                     counts["created"] += 1
             for key, obligation in by_key.items():
                 if key not in wanted:
-                    if obligation.status not in ("not_applicable",) + FROZEN_STATUSES:
+                    # Items of a deactivated person outside the offboarding phase stay as they are.
+                    if member.is_active and obligation.status not in ("not_applicable",) + FROZEN_STATUSES:
                         obligation.status = "not_applicable"
                         counts["closed"] += 1
                     continue
                 if obligation.status == "not_applicable":
+                    if removed_by_admin(obligation):
+                        continue
                     obligation.status = "open"
                 state = evaluate(obligation, requirement, member, now, policies_for(requirement))
                 changes = {"status": state["status"], "due_at": state["due_at"],
@@ -405,13 +456,37 @@ def reconcile(now=None, rollup=True) -> dict:
                         setattr(obligation, name, value)
                     if key not in fresh:
                         counts["updated"] += 1
-    # Obligations of a deactivated person or of a requirement that is no longer active stay as they are.
+    # Obligations of a requirement that is no longer active stay as they are; the rollup returns
+    # the tests it fed to pending when no applicable item remains.
     db.session.flush()
     if rollup:
         from app.services import people_rollup
 
         counts["rollup"] = people_rollup.rollup(now)
     return counts
+
+
+RECONCILE_INTERVAL_SECONDS = 24 * 60 * 60
+
+
+def _periodic_reconcile(app) -> None:  # noqa: ARG001 - periodic task signature
+    """The scheduler leader's daily reconcile: lapsed items reach the tests without any other trigger."""
+    try:
+        counts = reconcile()
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
+    logger.info("people_reconcile created=%s closed=%s updated=%s", counts["created"], counts["closed"],
+                counts["updated"])
+
+
+def register() -> None:
+    """Register the daily reconcile with the scheduler leader (it runs as soon as a process gains
+    leadership, then every 24 hours; each finding's ``last run`` date is its date)."""
+    from app.services.scheduler import register_periodic
+
+    register_periodic("people_reconcile", RECONCILE_INTERVAL_SECONDS, _periodic_reconcile)
 
 
 # --------------------------------------------------------------------------
@@ -475,8 +550,23 @@ def _file_from(data):
     mime = str(mime).split(";")[0].strip().lower()
     if mime not in ALLOWED_FILE_TYPES:
         raise PeopleError("the file must be an image (PNG, JPEG, GIF, WebP), a PDF or plain text")
-    name = os.path.basename(str(name).replace("\\", "/"))[:255] or "evidence"
-    return name, mime, content
+    return safe_file_name(name, mime), mime, content
+
+
+def safe_file_name(name, mime=None) -> str:
+    """A stored or served file name: no path parts, no control characters, at most 255
+    characters, and (when ``mime`` is given) an extension that matches its content type."""
+    name = os.path.basename(str(name or "").replace("\\", "/"))
+    name = "".join(ch for ch in name if ch.isprintable() and ch not in '"<>|:*?').strip(" .") or "evidence"
+    extensions = FILE_EXTENSIONS.get(mime)
+    if extensions and not name.lower().endswith(extensions):
+        name = f"{name[:255 - len(extensions[0])]}{extensions[0]}"
+    return name[:255]
+
+
+def safe_file_mime(mime) -> str:
+    """The content type a file is served with: an allowed upload type, else a generic download."""
+    return mime if mime in ALLOWED_FILE_TYPES else "application/octet-stream"
 
 
 def possible_reviewers(requirement, subject, submitter):
@@ -490,6 +580,7 @@ def possible_reviewers(requirement, subject, submitter):
         if manager is not None and perms.scope(manager, subject).review:
             candidates[manager.id] = manager
     candidates.pop(submitter.id, None)
+    candidates.pop(subject.id, None)  # nobody reviews an item about themselves
     return list(candidates.values())
 
 
@@ -535,6 +626,8 @@ def submit(actor, subject, obligation, data) -> PersonSubmission:
         statement_sha256=hashlib.sha256(statement.encode("utf-8")).hexdigest() if statement else None,
         fields=fields or None, url=url, file_name=name, file_mime_type=mime, file_data=content,
         review_status="pending", valid_until=valid_until(requirement, now))
+    db.session.add(submission)
+    db.session.flush()  # a row always enters pending (the database refuses any other INSERT)
     if requirement.kind == "admin_record":
         submission.review_status = "self_attested" if actor.id == subject.id else "approved"
         submission.reviewed_by, submission.reviewed_at = actor.id, now
@@ -542,7 +635,6 @@ def submit(actor, subject, obligation, data) -> PersonSubmission:
         submission.review_status = "self_attested"
         submission.reviewed_by, submission.reviewed_at = actor.id, now
         submission.review_note = "Approved by its submitter: no other person can review this item."
-    db.session.add(submission)
     db.session.flush()
     refresh(obligation, subject, requirement)
     return submission
@@ -560,7 +652,7 @@ def review(actor, submission, decision, note=None):
         raise PeopleError("decision must be 'approve' or 'reject'")
     if submission.review_status != "pending":
         raise PeopleError("this submission was already reviewed", 409)
-    if not perms.may_review(actor, actor_scope, requirement, submission):
+    if not perms.may_review(actor, actor_scope, requirement, submission, subject):
         raise PeopleError("you cannot review this submission", 403)
     if note is not None and (not isinstance(note, str) or len(note) > MAX_NOTE_CHARS):
         raise PeopleError(f"note must be text of at most {MAX_NOTE_CHARS} characters")
@@ -589,18 +681,52 @@ def refresh(obligation, subject, requirement) -> dict:
     return state
 
 
+def _per_device_requirements(subject):
+    return [r for r in PersonRequirement.query.filter_by(active=True).order_by(PersonRequirement.id).all()
+            if (r.rules.get("subject") or "once") == "per_device" and applies(r, subject)]
+
+
+def device_labels(subject) -> list:
+    """The labels of ``subject``'s devices that are still open to compliance."""
+    labels = set()
+    for obligation in PersonObligation.query.filter_by(member_id=subject.id).all():
+        requirement = db.session.get(PersonRequirement, obligation.requirement_id)
+        if requirement is not None and (requirement.rules.get("subject") == "per_device") \
+                and obligation.status != "not_applicable":
+            labels.add(obligation.subject_key)
+    return sorted(labels)
+
+
 def add_device(actor, subject, label) -> PersonObligation:
-    """Add a device ``label`` for ``subject`` to every ``per_device`` requirement that applies (the caller commits)."""
+    """Add a device ``label`` for ``subject`` to every ``per_device`` requirement that applies (the caller commits).
+
+    A person holds at most ``max_devices`` (a ``per_device`` requirement's rule, default
+    ``DEFAULT_MAX_DEVICES``). Only the new items are evaluated, then the tests are rolled up;
+    nobody else's items are recomputed.
+    """
     actor_scope = perms.scope(actor, subject)
     if not actor_scope.submit:
         raise PeopleError("not found", 404)
     label = (label or "").strip() if isinstance(label, str) else ""
     if not DEVICE_PATTERN.match(label):
         raise PeopleError("label must be 1 to 80 letters, digits, spaces, '.', '_' or '-'")
+    requirements = _per_device_requirements(subject)
+    if not requirements:
+        raise PeopleError("no device requirement applies to this person", 409)
+    # Serialise this person's device changes: the count below and the insert are one step, so
+    # parallel requests cannot together exceed the limit (a no-op outside PostgreSQL).
+    from app.services import audit_chain
+
+    audit_chain.lock_audit_chain(db.session)
+    db.session.query(TeamMember).filter(TeamMember.id == subject.id).with_for_update().one()
+    limit = min([r.rules.get("max_devices") or DEFAULT_MAX_DEVICES for r in requirements])
+    if any(removed_by_admin(o) for o in PersonObligation.query.filter_by(member_id=subject.id,
+                                                                          subject_key=label).all()):
+        raise PeopleError("an admin removed a device with this label; use another label", 409)
+    if label not in device_labels(subject) and len(device_labels(subject)) >= limit:
+        raise PeopleError(f"a person may have at most {limit} devices; ask a compliance admin to remove one", 409)
     created = None
-    for requirement in PersonRequirement.query.filter_by(active=True).all():
-        if (requirement.rules.get("subject") or "once") != "per_device" or not applies(requirement, subject):
-            continue
+    for requirement in requirements:
         existing = PersonObligation.query.filter_by(member_id=subject.id, requirement_id=requirement.id,
                                                     subject_key=label).first()
         if existing is None:
@@ -610,13 +736,80 @@ def add_device(actor, subject, label) -> PersonObligation:
             db.session.add(existing)
             db.session.flush()
         elif existing.status == "not_applicable":
-            existing.status = "open"
+            existing.status = "open"  # closed by reconcile (not by an admin): the device is back
+        else:
+            created = created or existing
+            continue
+        state = evaluate(existing, requirement, subject)
+        existing.status, existing.due_at = state["status"], state["due_at"]
         created = created or existing
-    if created is None:
-        raise PeopleError("no device requirement applies to this person", 409)
     db.session.flush()
-    reconcile()
+    from app.services import people_rollup
+
+    people_rollup.rollup(now_utc())
     return created
+
+
+def _waiver_reason(reason):
+    if not isinstance(reason, str) or not reason.strip():
+        raise PeopleError("a reason is required")
+    if len(reason) > MAX_WAIVER_REASON_CHARS:
+        raise PeopleError(f"reason must be text of at most {MAX_WAIVER_REASON_CHARS} characters")
+    return reason.strip()
+
+
+def waive_obligation(actor, subject, obligation, reason, waive=True) -> PersonObligation:
+    """Waive ``obligation`` (or restore a waived one) with a reason; compliance admins only (the caller commits).
+
+    A waived item is neither required nor counted in the tests. The reason, the admin and the
+    time are stored on the item and the change is audited like any other.
+    """
+    if not perms.scope(actor, subject).manage:
+        raise PeopleError("not found", 404)
+    if actor.id == subject.id:
+        raise PeopleError("you cannot waive or restore your own items: another human compliance admin does", 403)
+    requirement = db.session.get(PersonRequirement, obligation.requirement_id)
+    if waive:
+        if obligation.status in ("waived", "not_applicable"):
+            raise PeopleError(f"this item is already {obligation.status.replace('_', ' ')}", 409)
+        obligation.waiver_reason = _waiver_reason(reason)
+        obligation.waived_by, obligation.waived_at = actor.id, now_utc()
+        obligation.status = "waived"
+    else:
+        if obligation.status != "waived":
+            raise PeopleError("this item is not waived", 409)
+        _waiver_reason(reason)
+        obligation.waiver_reason = obligation.waived_by = obligation.waived_at = None
+        obligation.status = "open"
+    db.session.flush()
+    refresh(obligation, subject, requirement)
+    return obligation
+
+
+def remove_device(actor, subject, label, reason) -> list:
+    """Close every item of ``subject``'s device ``label`` as not applicable, with a reason; admins only
+    (the caller commits). Returns the closed obligations."""
+    if not perms.scope(actor, subject).manage:
+        raise PeopleError("not found", 404)
+    if actor.id == subject.id:
+        raise PeopleError("you cannot remove your own devices: another human compliance admin does", 403)
+    reason = _waiver_reason(reason)
+    closed = []
+    for obligation in PersonObligation.query.filter_by(member_id=subject.id, subject_key=label).all():
+        requirement = db.session.get(PersonRequirement, obligation.requirement_id)
+        if requirement is None or (requirement.rules.get("subject") or "once") != "per_device" \
+                or obligation.status == "not_applicable":
+            continue
+        obligation.waiver_reason, obligation.waived_by, obligation.waived_at = reason, actor.id, now_utc()
+        obligation.status = "not_applicable"
+        closed.append(obligation)
+    if not closed:
+        raise PeopleError("no such device", 404)
+    db.session.flush()
+    from app.services import people_rollup
+
+    people_rollup.rollup(now_utc())
+    return closed
 
 
 # --------------------------------------------------------------------------
@@ -701,7 +894,7 @@ def review_queue(actor) -> list:
         subject = db.session.get(TeamMember, obligation.member_id)
         requirement = db.session.get(PersonRequirement, obligation.requirement_id)
         actor_scope = perms.scope(actor, subject)
-        if not perms.may_review(actor, actor_scope, requirement, submission):
+        if not perms.may_review(actor, actor_scope, requirement, submission, subject):
             continue
         submitter = db.session.get(TeamMember, submission.submitted_by)
         queue.append({

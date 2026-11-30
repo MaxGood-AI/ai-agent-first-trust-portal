@@ -73,7 +73,7 @@ def encryption_key(monkeypatch):
 
 @pytest.fixture
 def admin(app):
-    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 def write(root, path, content):
@@ -1302,7 +1302,7 @@ def test_a_sync_of_the_people_requirements_reconciles_the_items(app, ev_repo, ev
     from app.models import PersonObligation, PersonRequirement
     from app.services import people_service
 
-    person = team_service.create_member("Pat Person", "pat@example.com", "member")
+    person = team_service.create_member("Pat Person", "pat@example.com", "member", actor=team_service.OPERATOR)
     write(ev_repo, "people-requirements.json", json.dumps([
         {"id": "nda", "name": "Agreement", "kind": "attestation", "statement": "I agree."}]))
     run = run_sync(ev_source, member_id=admin.id)

@@ -432,7 +432,7 @@ def test_witness_heads_from_file_and_api(pg_app, tmp_path):
     with pytest.raises(audit_witness.WitnessError):
         audit_witness.load_heads_file(str(tmp_path / "bare.json"))
 
-    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     client = pg_app.test_client()
     headers = {"X-API-Key": admin.issued_api_key}
     ok = client.post("/api/audit-log/verify", json={"heads": [{"key": key, "head": head}]},
@@ -808,8 +808,8 @@ def test_verify_api_is_admin_only_and_bounded(pg_app):
     from app.models import db
     from app.services import team_service
 
-    human = team_service.create_member("Human", "h@example.com", "human")
-    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True)
+    human = team_service.create_member("Human", "h@example.com", "human", actor=team_service.OPERATOR)
+    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     client = pg_app.test_client()
     assert client.get("/api/audit-log/verify", headers={"X-API-Key": human.issued_api_key}).status_code == 403
     headers = {"X-API-Key": admin.issued_api_key}

@@ -37,8 +37,12 @@ Roles
   ``MEMBER_ALLOWED_ENDPOINTS`` (their own compliance items); every other
   authenticated route answers a member with 403, so a member key can read or
   write no other compliance data.
+- A role outside ``KNOWN_ROLES`` is refused on every authenticated route
+  (default-deny), so a role a later release adds, or a role left in the database by
+  another release, never reads anything until ``require_api_key`` names it.
 - ``is_compliance_admin`` members may use ``/admin`` and admin-only API
-  routes (``require_admin``).
+  routes (``require_admin``). Per-person routes that manage people (roster, keys,
+  reconcile, export) need a human compliance admin (``require_people_admin``).
 """
 
 import functools
@@ -47,6 +51,8 @@ import time
 from flask import current_app, g, jsonify, redirect, request, session, url_for
 
 from app.models import db, TeamMember
+from app.models.team_member import ROLES as KNOWN_ROLES
+from app.services import people_permissions
 
 SESSION_MEMBER_KEY = "member_id"
 SESSION_FINGERPRINT_KEY = "key_fp"
@@ -264,6 +270,9 @@ def require_api_key(f):
                 return redirect(url_for("admin.client_login", error="expired"))
             return jsonify({"error": "API key has expired"}), 401
 
+        if member.role not in KNOWN_ROLES:
+            return jsonify({"error": "This account's role has no access"}), 403
+
         if member.role == "client" and not client_may_access():
             if _is_browser_request() and not request.path.startswith("/api/"):
                 return _login_redirect("forbidden")
@@ -288,6 +297,23 @@ def require_admin(f):
             if _is_browser_request():
                 return _login_redirect("forbidden")
             return jsonify({"error": "Admin access required"}), 403
+        return f(*args, **kwargs)
+    return decorated
+
+
+def require_people_admin(f):
+    """Decorator requiring a HUMAN compliance admin (an agent admin does not qualify).
+
+    For the routes that manage people: roster, keys, reconcile, requirements view and export.
+    Must follow @require_api_key.
+    """
+    @functools.wraps(f)
+    def decorated(*args, **kwargs):
+        member = getattr(g, "current_team_member", None)
+        if not people_permissions.is_admin(member):
+            if _is_browser_request() and not request.path.startswith("/api/"):
+                return _login_redirect("forbidden")
+            return jsonify({"error": "Human compliance admin access required"}), 403
         return f(*args, **kwargs)
     return decorated
 

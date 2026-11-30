@@ -213,13 +213,9 @@ def test_m3_chain_lock_is_taken_only_for_revisions_that_write_audited_rows(pg_ur
             assert "audit chain lock" in str(excinfo.value)
             assert _revision(pg_url) == "017"
             conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": CHAIN_LOCK_KEY})
-            _upgrade(pg_url, "018")
-            conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": CHAIN_LOCK_KEY})
             conn.commit()
-            # 019 and later write no audited rows: the held chain lock does not matter.
+            # Released: every pending revision applies (018 and 025 write audited rows).
             assert db_cmd.run_migrations(pg_url, sleep=time.sleep) == "upgraded"
-            conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": CHAIN_LOCK_KEY})
-            conn.commit()
     finally:
         holder.dispose()
     assert _revision(pg_url) == db_cmd.code_revisions()[0]

@@ -73,7 +73,7 @@ def test_prefix_and_metadata_only_exports_of_a_restored_session_verify(pg_app, s
 
 
 def test_an_identical_export_baselines_a_restored_session(pg_app, s3):
-    member = team_service.create_member("Member", "member@example.com", "human")
+    member = team_service.create_member("Member", "member@example.com", "human", actor=team_service.OPERATOR)
     client = pg_app.test_client()
     assert _upload(client, member, "sess-base", LONGER).status_code < 300
     _restored("sess-base")
@@ -146,7 +146,7 @@ def test_an_unchanged_record_hiding_an_extension_fails_without_full(pg_app, s3):
 def test_genuine_refusals_rederive_and_are_listed(pg_app, s3, monkeypatch):
     from app.services import transcript_ingest
 
-    member = team_service.create_member("Member", "member@example.com", "human")
+    member = team_service.create_member("Member", "member@example.com", "human", actor=team_service.OPERATOR)
     assert _upload(pg_app.test_client(), member, "sess-api", LONGER).status_code < 300
     conflict = "decision-logs/2026-01-01T000000Z_sess-api.jsonl"
     s3.put(conflict, (rec("user", "ship it now", "2026-03-16T12:00:00Z", "zz1") + "\n").encode())
@@ -174,7 +174,7 @@ def test_genuine_refusals_rederive_and_are_listed(pg_app, s3, monkeypatch):
 # --------------------------------------------------------------------------
 
 def test_a_replayed_conflict_naming_a_store_object_is_broken(pg_app, s3):
-    member = team_service.create_member("Member", "member@example.com", "human")
+    member = team_service.create_member("Member", "member@example.com", "human", actor=team_service.OPERATOR)
     assert _upload(pg_app.test_client(), member, "sess-g", LONGER).status_code < 300
     forged = (rec("user", "ship it now", "2026-03-16T12:00:00Z", "zz1") + "\n").encode()
     key = "decision-logs/2026-01-01T000000Z_sess-g.jsonl"
@@ -210,7 +210,7 @@ def test_store_findings_are_immutable_through_the_api_and_the_database(pg_app, s
     row = record(PENTEST_KEY)
     identity = evidence_import.identity_digest(evidence_import.finding_keys(json.loads(PENTEST)["findings"]))
     assert row.status == "ingested" and row.import_info == {"findings": 2, "identity_sha256": identity, "stored": True}
-    member = team_service.create_member("Member", "member@example.com", "human")
+    member = team_service.create_member("Member", "member@example.com", "human", actor=team_service.OPERATOR)
     client, headers = pg_app.test_client(), {"X-API-Key": member.issued_api_key}
     finding = _store_findings().filter_by(severity="HIGH").one()
     assert client.put(f"/api/pentest-findings/{finding.id}", json={"severity": "LOW"}, headers=headers).status_code \
@@ -308,7 +308,7 @@ def test_a_duplicate_whose_counterpart_is_edited_fails_until_reevaluated(pg_app,
     row = record(PENTEST_KEY)
     assert row.status == "duplicate" and row.import_info["findings"] == 2
     assert _verify(s3)["status"] == "valid"
-    member = team_service.create_member("Member", "member@example.com", "human")
+    member = team_service.create_member("Member", "member@example.com", "human", actor=team_service.OPERATOR)
     counterpart = PentestFinding.query.filter_by(source_file="git-src:layer2/scan-1.json", severity="HIGH").one()
     assert pg_app.test_client().put(f"/api/pentest-findings/{counterpart.id}", json={"severity": "LOW"},
                                     headers={"X-API-Key": member.issued_api_key}).status_code == 200
@@ -326,7 +326,7 @@ def test_a_duplicate_whose_counterpart_is_edited_fails_until_reevaluated(pg_app,
 # --------------------------------------------------------------------------
 
 def test_retention_floors_are_appended_dated_by_the_database_and_lowerings_listed(pg_app, s3):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     run_sync()
     first = service.retention_floor(BUCKET)
     assert first.days == 7 * 365 and first.set_by is None
@@ -365,7 +365,7 @@ def test_a_floor_seeded_before_the_first_sync_fails(pg_app, s3):
 
 
 def test_the_first_floor_comes_from_the_first_sync(pg_app, s3):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     with pytest.raises(service.EvidenceStoreError, match="first sync"):
         service.set_retention_floor(BUCKET, 3650, "before any sync", admin.id)
     db.session.rollback()
@@ -421,7 +421,7 @@ def test_acknowledge_refuses_unparseable_lines_by_number_and_goes_on(pg_app, s3,
 
     version = s3.put("codex-reviews/a.md", REVIEW, checksum=None)
     run_sync()
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     real_loads = json.loads
 
     def loads(raw, *args, **kwargs):  # a parser that runs out of stack on a deeply nested line
@@ -444,7 +444,7 @@ def test_acknowledge_refuses_unparseable_lines_by_number_and_goes_on(pg_app, s3,
 
 def test_an_acknowledged_version_that_conforms_fails(pg_app, s3):
     run_sync()
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     version = s3.put(REVIEW_KEY, REVIEW)
     _insert_record(REVIEW_KEY, version, "evidence_document", "non_conforming", s3)
     service.acknowledge(record(REVIEW_KEY), "looked non-conforming", admin.id)

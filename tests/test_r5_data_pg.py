@@ -39,7 +39,7 @@ def _emoji_probe():
 
 
 def test_na_emoji_probe_upload_peak_memory_is_bounded(pg_app):
-    key = team_service.create_member("Agent A", "a@example.com", "agent").issued_api_key
+    key = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR).issued_api_key
     db.session.remove()
     body = _emoji_probe()
     client = pg_app.test_client()
@@ -59,7 +59,7 @@ def test_na_emoji_probe_upload_peak_memory_is_bounded(pg_app):
 
 
 def test_na_an_unpaired_surrogate_in_a_tool_call_is_stored(pg_app):
-    key = team_service.create_member("Agent A", "a@example.com", "agent").issued_api_key
+    key = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR).issued_api_key
     db.session.remove()
     line = ('{"type":"assistant","message":{"role":"assistant","id":"s1","content":'
             '[{"type":"tool_use","id":"t","name":"x","input":{"s":"\\ud800 café"}}]}}')
@@ -71,7 +71,7 @@ def test_na_an_unpaired_surrogate_in_a_tool_call_is_stored(pg_app):
 
 
 def test_nb_prefix_squat_conflict_is_audited(pg_app):
-    squatter = team_service.create_member("Agent B", "b@example.com", "agent")
+    squatter = team_service.create_member("Agent B", "b@example.com", "agent", actor=team_service.OPERATOR)
     key, squatter_id = squatter.issued_api_key, squatter.id
     db.session.remove()
     client = pg_app.test_client()

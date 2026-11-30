@@ -23,7 +23,7 @@ def test_low_client_login_logout_cannot_flood_the_audit_log(migrated_pg_url):
 
     app = create_app(PgConfig)
     with app.app_context():
-        key = team_service.create_member("Reviewer", "rev@example.com", "client").issued_api_key
+        key = team_service.create_member("Reviewer", "rev@example.com", "client", actor=team_service.OPERATOR).issued_api_key
         limit = app.config["AUTH_RATE_LIMIT_ATTEMPTS"]
         db.session.remove()
     before = _audit_rows(migrated_pg_url)

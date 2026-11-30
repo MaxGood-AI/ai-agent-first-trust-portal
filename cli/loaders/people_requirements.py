@@ -14,6 +14,10 @@ COLUMN_KEYS = ("id", "name", "phase", "kind", "active")
 SUBJECTS = ("once", "per_system", "per_device", "policy_set")
 APPROVERS = ("manager", "admin")
 VISIBILITIES = ("person_and_manager", "admin_only")
+# Upper bounds of the day, hour and device counts a dataset may set: a far-future due date or an
+# unbounded renewal would keep a test from ever failing.
+BOUNDS = {"every_days": 3660, "on_policy_change_days": 365, "days_after_start": 365,
+          "hours_after_end": 8760, "max_devices": 50}
 
 
 class PeopleRequirementsLoader(BaseLoader):
@@ -49,14 +53,16 @@ class PeopleRequirementsLoader(BaseLoader):
         if "fields" in rules and not (isinstance(rules["fields"], list)
                                       and all(isinstance(f, dict) and f.get("key") for f in rules["fields"])):
             problems.append("fields must be a list of objects that each have a key")
-        for key in ("every_days", "on_policy_change_days"):
-            value = (rules.get("renew") or {}).get(key) if isinstance(rules.get("renew"), dict) else None
-            if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
-                problems.append(f"renew.{key} must be a positive whole number")
-        for key in ("days_after_start", "hours_after_end"):
-            value = (rules.get("due") or {}).get(key) if isinstance(rules.get("due"), dict) else None
-            if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
-                problems.append(f"due.{key} must be a whole number of zero or more")
+        for section, key, low in (("renew", "every_days", 1), ("renew", "on_policy_change_days", 1),
+                                  ("due", "days_after_start", 0), ("due", "hours_after_end", 0),
+                                  (None, "max_devices", 1)):
+            holder = rules if section is None else rules.get(section)
+            value = holder.get(key) if isinstance(holder, dict) else None
+            high = BOUNDS[key]
+            if value is not None and (isinstance(value, bool) or not isinstance(value, int)
+                                      or not low <= value <= high):
+                label = key if section is None else f"{section}.{key}"
+                problems.append(f"{label} must be a whole number from {low} to {high}")
         if problems:
             raise SkipRecord("; ".join(problems))
         return None

@@ -52,7 +52,7 @@ GENUINE = [
 
 
 def member(name):
-    return team_service.create_member(name, f"{name.lower().replace(' ', '.')}@example.com", "agent")
+    return team_service.create_member(name, f"{name.lower().replace(' ', '.')}@example.com", "agent", actor=team_service.OPERATOR)
 
 
 def upload(client, who, session_id, lines, query=""):

@@ -122,7 +122,7 @@ def test_commit_less_import_on_a_codecommit_source_is_broken(pg_app, tmp_path):
 
 
 def test_listing_shows_the_repository_import_for_a_repository_held_session(pg_app):
-    member = team_service.create_member("Member B", "b@example.com", "agent")
+    member = team_service.create_member("Member B", "b@example.com", "agent", actor=team_service.OPERATOR)
     client = pg_app.test_client()
     headers = {"X-API-Key": member.issued_api_key}
     assert client.post("/api/decision-log/upload?session_id=psq", data=GENUINE[0].encode(),

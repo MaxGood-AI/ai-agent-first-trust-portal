@@ -78,15 +78,15 @@ def add_policy(policy_id="p1", version="1.0", effective=None):
 def make_world():
     """admin (no manager) -> manager -> two members; returns the members with their keys."""
     admin = team_service.create_member("Ada Admin", "ada@example.com", "human", is_compliance_admin=True,
-                                       person={"job_role": "owner"})
+                                       person={"job_role": "owner"}, actor=team_service.OPERATOR)
     manager = team_service.create_member("Max Manager", "max@example.com", "human",
-                                         person={"job_role": "lead", "manager_id": admin.id})
+                                         person={"job_role": "lead", "manager_id": admin.id}, actor=team_service.OPERATOR)
     sales = team_service.create_member("Sam Sales", "sam@example.com", "member",
                                        person={"job_role": "sales", "manager_id": manager.id,
-                                               "start_date": "2026-01-01"})
+                                               "start_date": "2026-01-01"}, actor=team_service.OPERATOR)
     engineer = team_service.create_member("Eve Engineer", "eve@example.com", "member",
                                           person={"job_role": "engineer", "manager_id": admin.id,
-                                                  "start_date": "2026-01-01"})
+                                                  "start_date": "2026-01-01"}, actor=team_service.OPERATOR)
     return {"admin": admin, "manager": manager, "sales": sales, "engineer": engineer}
 
 

@@ -64,7 +64,8 @@ def _create_first_admin(name, email):
     if team_service.admin_exists():
         db.session.rollback()
         return None
-    member = team_service.create_member(name, email, "human", is_compliance_admin=True)
+    member = team_service.create_member(name, email, "human", is_compliance_admin=True,
+                                       actor=team_service.OPERATOR)
     logger.info("Compliance admin created through /setup (member %s)", member.id)
     return member
 

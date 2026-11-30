@@ -44,7 +44,7 @@ def test_login_page_and_sign_in(client, app_ctx):
     assert bad.status_code == 401 and b"Invalid or inactive" in bad.data
     assert client.post("/people/login", data={"api_key": ""}).status_code == 401
     agent_key = __import__("app.services.team_service", fromlist=["x"]).create_member(
-        "Bot", "bot@example.com", "agent").issued_api_key
+        "Bot", "bot@example.com", "agent", actor=__import__('app.services.team_service', fromlist=['x']).OPERATOR).issued_api_key
     assert client.post("/people/login", data={"api_key": agent_key}).status_code == 401
     ok = client.post("/people/login", data={"api_key": sales.issued_api_key})
     assert ok.status_code == 302 and ok.headers["Location"].endswith("/me")
@@ -196,7 +196,7 @@ def test_the_admin_team_form_creates_people(client, app_ctx):
     una = TeamMember.query.filter_by(email="una@example.com").one()
     assert (una.role, una.job_role, una.manager_id) == ("member", "sales", manager.id)
     assert client.post("/admin/team", data={"name": "X", "email": "x@e.com", "role": "member",
-                                            "is_compliance_admin": "on"}).status_code == 302
+                                            "is_compliance_admin": "on"}).status_code == 403
     assert client.post("/admin/team", data={"name": "X", "email": "x@e.com", "role": "member",
                                             "job_role": "BAD"}).status_code == 302
     assert client.post("/admin/team", data={"name": "X", "email": "x@e.com", "role": "wizard"}).status_code == 302
@@ -218,7 +218,7 @@ def test_a_member_without_requirements_sees_an_empty_page(client, app_ctx):
 def test_agents_have_no_me_page(client, app_ctx):
     from app.services import team_service
 
-    agent = team_service.create_member("Bot", "bot@example.com", "agent", is_compliance_admin=True)
+    agent = team_service.create_member("Bot", "bot@example.com", "agent", is_compliance_admin=True, actor=team_service.OPERATOR)
     login(client, agent)
     response = client.get("/me")
     assert response.status_code == 302 and "/admin/" in response.headers["Location"]

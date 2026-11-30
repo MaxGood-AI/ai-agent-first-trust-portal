@@ -91,6 +91,8 @@ REVISION_LOCKS = {
     "021": (("controls", "test_records", "pentest_findings", "team_members", "decision_log_transcripts"), False),
     "022": (("portal_settings",), False),
     "023": (("team_members",), False),
+    "024": (("team_members", "person_obligations", "person_submissions"), False),
+    "025": (("team_members", "person_obligations", "person_submissions"), True),
 }
 
 

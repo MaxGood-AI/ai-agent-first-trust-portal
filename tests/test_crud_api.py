@@ -26,7 +26,7 @@ def client(app):
 @pytest.fixture
 def auth_headers(app):
     with app.app_context():
-        member = team_service.create_member("API User", "api@test.com", "human")
+        member = team_service.create_member("API User", "api@test.com", "human", actor=team_service.OPERATOR)
         return {"X-API-Key": member.issued_api_key}
 
 

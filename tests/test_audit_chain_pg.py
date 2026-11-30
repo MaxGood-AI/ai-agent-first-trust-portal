@@ -61,8 +61,8 @@ def test_noop_and_updated_at_only_updates_are_not_audited(pg_app):
 
 
 def test_api_key_hash_is_recorded_as_digest_only(pg_app):
-    member = team_service.create_member("Agent", "a@example.com", "agent")
-    team_service.regenerate_key(member.id)
+    member = team_service.create_member("Agent", "a@example.com", "agent", actor=team_service.OPERATOR)
+    team_service.regenerate_key(member.id, actor=team_service.OPERATOR)
     rows = _rows("team_members")
     assert rows
     for row in rows:
@@ -74,7 +74,7 @@ def test_api_key_hash_is_recorded_as_digest_only(pg_app):
 
 
 def test_changed_by_is_recorded_and_hashed(pg_app):
-    member = team_service.create_member("Human", "h@example.com", "human")
+    member = team_service.create_member("Human", "h@example.com", "human", actor=team_service.OPERATOR)
     db.session.execute(text("SET LOCAL app.current_team_member = :m"), {"m": member.id})
     _control("Attributed")
     row = _rows("controls")[-1]
@@ -299,7 +299,7 @@ def test_anchor_refused_when_audit_log_not_empty(pg_app):
 
 
 def test_verify_api_in_slices(pg_app):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     headers = {"X-API-Key": admin.issued_api_key}
     client = pg_app.test_client()
     _control("second row")

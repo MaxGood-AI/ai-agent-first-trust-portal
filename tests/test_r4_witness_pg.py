@@ -645,7 +645,7 @@ def test_w1_stale_witness_is_logged_and_flagged(pg_app, s3, monkeypatch, caplog)
     assert "audit_witness_stale" in caplog.text and f"last_published_id={head['id']}" in caplog.text
     health = pg_app.test_client().get("/api/health").get_json()
     assert health["witness"] == "enabled" and health["witness_stale"] is True
-    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     client = pg_app.test_client()
     login(client, admin)
     page = client.get("/admin/").get_data(as_text=True)
@@ -684,7 +684,7 @@ def test_n6_verify_api_truncates_findings_with_counts(pg_app):
     for n in range(150):
         head = _fake_head(cid, 1000 + n, "a" * 64)
         items.append({"key": audit_witness.object_key(head), "head": head})
-    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     body = pg_app.test_client().post("/api/audit-log/verify", json={"heads": items},
                                      headers={"X-API-Key": admin.issued_api_key}).get_json()
     assert body["status"] == "broken" and body["witness_mismatches"] == 150
@@ -697,7 +697,7 @@ def test_n6_verify_api_rejects_malformed_heads(pg_app):
 
     _writes("c1")
     head = audit_witness.current_head(db.session)
-    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     client = pg_app.test_client()
     headers = {"X-API-Key": admin.issued_api_key}
     for heads in ([head], [{"key": "chain-heads/x.json", "head": head}],

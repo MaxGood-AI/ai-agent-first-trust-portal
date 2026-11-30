@@ -43,6 +43,7 @@
             <option value="client">Client (Report Viewer)</option>
         </select>
     </div>
+    {% if show_people %}
     <div class="form-row">
         <label for="job_role">Job role (people only)</label>
         <input type="text" id="job_role" name="job_role" list="job-roles" placeholder="e.g. engineer" pattern="[a-z0-9][a-z0-9_-]{0,63}">
@@ -63,6 +64,7 @@
         <label for="start_date">Start date (people only)</label>
         <input type="date" id="start_date" name="start_date">
     </div>
+    {% endif %}
     <div class="form-row">
         <label for="company">Company (optional)</label>
         <input type="text" id="company" name="company" placeholder="e.g. Acme Corp">
@@ -71,11 +73,8 @@
         <label for="expires_at">Access Expires (optional)</label>
         <input type="date" id="expires_at" name="expires_at">
     </div>
-    <div class="form-row">
-        <label>
-            <input type="checkbox" name="is_compliance_admin"> Compliance Admin
-        </label>
-    </div>
+    <p class="text-muted">Human and member accounts are created by a human compliance admin only. Compliance admins are
+        created with <code>python -m cli create-admin</code>.</p>
     <button type="submit">Create Member</button>
 </form>
 
@@ -86,7 +85,7 @@
             <th>Name</th>
             <th>Email</th>
             <th>Role</th>
-            <th>Job role</th>
+            {% if show_people %}<th>Job role</th>{% endif %}
             <th>Company</th>
             <th>Admin</th>
             <th>API Key</th>
@@ -101,7 +100,7 @@
             <td>{{ member.name }}</td>
             <td>{{ member.email }}</td>
             <td>{{ member.role }}</td>
-            <td>{{ member.job_role or '' }}</td>
+            {% if show_people %}<td>{{ member.job_role or '' }}</td>{% endif %}
             <td>{{ member.company or '' }}</td>
             <td>{{ "Yes" if member.is_compliance_admin else "No" }}</td>
             <td>

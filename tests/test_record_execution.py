@@ -30,7 +30,7 @@ def client(app):
 @pytest.fixture
 def auth_headers(app):
     with app.app_context():
-        member = team_service.create_member("Test User", "test@test.com", "human")
+        member = team_service.create_member("Test User", "test@test.com", "human", actor=team_service.OPERATOR)
         return {"X-API-Key": member.issued_api_key}
 
 
@@ -496,8 +496,7 @@ class TestAdminEvidenceUI:
     def admin_session(self, app, client):
         with app.app_context():
             member = team_service.create_member(
-                "Admin", "admin@test.com", "human", is_compliance_admin=True
-            )
+                "Admin", "admin@test.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
             login(client, member)
             return member
 

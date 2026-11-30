@@ -28,13 +28,13 @@ def client(app_ctx):
 
 @pytest.fixture
 def member(app_ctx):
-    return team_service.create_member("Test User", "test@example.com", "human")
+    return team_service.create_member("Test User", "test@example.com", "human", actor=team_service.OPERATOR)
 
 
 @pytest.fixture
 def admin_member(app_ctx):
     return team_service.create_member("Admin", "admin@example.com", "human",
-                                      is_compliance_admin=True)
+                                      is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 # --- #646: Settings service tests ---

@@ -201,7 +201,7 @@ def test_outcome_lands_on_auto_record_when_names_collide(app_ctx, monkeypatch):
 
 
 def test_run_triggered_by_a_member_attributes_the_write(app_ctx, monkeypatch):
-    member = team_service.create_member("Runner", "runner@example.com", "human")
+    member = team_service.create_member("Runner", "runner@example.com", "human", actor=team_service.OPERATOR)
     record = _test("Backup enabled")
     _run_with(monkeypatch, [_check("a", "pass", "Backup enabled")], member_id=member.id)
 
@@ -240,7 +240,7 @@ def test_public_page_and_score_api_exclude_not_applicable(app_ctx):
     _test("one", status="passed", control=control)
     _test("two", status="failed", control=control)
     _test("three", status="not_applicable", control=control)
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
     page = app_ctx.test_client().get("/")
     assert page.status_code == 200

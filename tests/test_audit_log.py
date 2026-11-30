@@ -29,13 +29,13 @@ def client(app_ctx):
 
 @pytest.fixture
 def member(app_ctx):
-    return team_service.create_member("Test User", "test@example.com", "human")
+    return team_service.create_member("Test User", "test@example.com", "human", actor=team_service.OPERATOR)
 
 
 @pytest.fixture
 def admin_member(app_ctx):
     return team_service.create_member("Admin", "admin@example.com", "human",
-                                      is_compliance_admin=True)
+                                      is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 def _insert_audit_entry(table_name="controls", record_id="abc-123", action="INSERT",
@@ -297,7 +297,7 @@ def test_audit_log_admin_shows_system_for_null_changed_by(client, admin_member, 
 
 def test_verify_reports_unsupported_on_sqlite(client, app_ctx):
     """Chain verification recomputes hashes in PostgreSQL (see test_audit_chain_pg.py)."""
-    admin = team_service.create_member("Admin", "admin-v@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin-v@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     resp = client.get("/api/audit-log/verify",
                       headers={"X-API-Key": admin.issued_api_key})
     assert resp.status_code == 200
@@ -305,7 +305,7 @@ def test_verify_reports_unsupported_on_sqlite(client, app_ctx):
 
 
 def test_verify_rejects_bad_parameters(client, app_ctx):
-    admin = team_service.create_member("Admin", "admin-v@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin-v@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     resp = client.get("/api/audit-log/verify?max_rows=abc",
                       headers={"X-API-Key": admin.issued_api_key})
     assert resp.status_code == 400
@@ -329,7 +329,7 @@ def test_audit_log_api_redacts_legacy_secrets(client, member, app_ctx):
 
 
 def test_audit_log_api_hidden_from_clients(client, app_ctx):
-    reviewer = team_service.create_member("Reviewer", "r@example.com", "client")
+    reviewer = team_service.create_member("Reviewer", "r@example.com", "client", actor=team_service.OPERATOR)
     resp = client.get("/api/audit-log", headers={"X-API-Key": reviewer.issued_api_key})
     assert resp.status_code == 403
 

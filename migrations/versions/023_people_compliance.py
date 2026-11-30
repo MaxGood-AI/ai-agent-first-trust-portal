@@ -117,6 +117,10 @@ def upgrade():
 
 
 def downgrade():
+    # The release before this one gates only the roles it knows: a `member` key would read
+    # everything there. Revoke every member key (re-issued after the roll-forward).
+    op.execute("UPDATE team_members SET api_key_hash = NULL, key_rotation_required = true, "
+               "session_epoch = session_epoch + 1 WHERE role = 'member'")
     for table in reversed(list(AUDITED)):
         op.execute(f"DROP TRIGGER IF EXISTS audit_{table} ON {table};")
         op.execute(f"DROP TRIGGER IF EXISTS audit_lock_{table} ON {table};")

@@ -52,8 +52,7 @@ def app_ctx(monkeypatch):
 @pytest.fixture
 def admin_headers(app_ctx):
     admin = team_service.create_member(
-        "Admin", "admin@example.com", "human", is_compliance_admin=True
-    )
+        "Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     return {"X-API-Key": admin.issued_api_key}
 
 

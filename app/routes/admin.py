@@ -22,7 +22,7 @@ from app.auth import (
 )
 from app.routes.crud import column_errors
 from app.security import is_http_url, safe_next_url, url_fields_error
-from app.services import people_service, rate_limit, team_service
+from app.services import people_permissions, people_service, rate_limit, team_service
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -196,14 +196,19 @@ def evidence_download(evidence_id):
 def team_management():
     """Team member management view."""
     members = team_service.list_members(include_inactive=True)
-    return render_template("admin/team_members.html", members=members, job_roles=people_service.known_job_roles())
+    return render_template("admin/team_members.html", members=members, job_roles=people_service.known_job_roles(),
+                           show_people=people_permissions.is_admin(g.current_team_member))
 
 
 @admin_bp.route("/team", methods=["POST"])
 @require_api_key
 @require_admin
 def create_team_member():
-    """Create a new team member."""
+    """Create a new team member.
+
+    A human or member account is created by a human compliance admin only, and no route sets
+    the compliance-admin flag (``python -m cli create-admin`` does): both answer 403.
+    """
     name = request.form.get("name", "").strip()
     email = request.form.get("email", "").strip()
     role = request.form.get("role", "human")
@@ -241,8 +246,14 @@ def create_team_member():
             company=company,
             expires_at=expires_at,
             person=person,
+            actor=g.current_team_member,
         )
+    except team_service.AccountPermissionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("admin.team_management")), 403
     except ValueError as exc:
+        db.session.rollback()
         flash(str(exc), "error")
         return redirect(url_for("admin.team_management"))
     return _render_issued_key(member, f"Created {member.name}.")
@@ -252,9 +263,13 @@ def create_team_member():
 @require_api_key
 @require_admin
 def deactivate_team_member(member_id):
-    """Deactivate a team member; the last usable compliance admin is refused."""
+    """Deactivate a team member; the last usable compliance admin is refused, and a human or member
+    account is deactivated by a human compliance admin only (403)."""
     try:
-        member = team_service.deactivate_member(member_id)
+        member = team_service.deactivate_member(member_id, actor=g.current_team_member)
+    except team_service.AccountPermissionError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin.team_management")), 403
     except team_service.LastAdminError as exc:
         flash(str(exc), "error")
         return redirect(url_for("admin.team_management"))
@@ -270,7 +285,11 @@ def deactivate_team_member(member_id):
 @require_admin
 def regenerate_team_member_key(member_id):
     """Generate a new API key for a team member."""
-    member = team_service.regenerate_key(member_id)
+    try:
+        member = team_service.regenerate_key(member_id, actor=g.current_team_member)
+    except team_service.AccountPermissionError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin.team_management")), 403
     if not member:
         flash("Team member not found.", "error")
         return redirect(url_for("admin.team_management"))
@@ -287,6 +306,7 @@ def _render_issued_key(member, message):
         "admin/team_members.html",
         members=members,
         job_roles=people_service.known_job_roles(),
+        show_people=people_permissions.is_admin(g.current_team_member),
         issued_member=member,
         issued_key=member.issued_api_key,
         issued_message=message,
@@ -469,6 +489,10 @@ def admin_audit_log():
     from app.models.audit_log import AuditLog
 
     query = AuditLog.query
+    if not people_permissions.is_admin(g.current_team_member):
+        # Personal data: per-person tables, and team_members rows (manager, job role, dates, systems).
+        query = query.filter(~AuditLog.table_name.in_(
+            people_permissions.RESTRICTED_AUDIT_TABLES + ("team_members",)))
 
     table_filter = request.args.get("table")
     if table_filter:

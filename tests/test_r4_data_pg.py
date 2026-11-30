@@ -54,7 +54,7 @@ def _chain_lock_held(engine):
 
 
 def test_h2_entries_are_written_without_the_chain_lock_and_audited_per_upload(pg_app, monkeypatch):
-    agent = team_service.create_member("Agent A", "a@example.com", "agent")
+    agent = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR)
     db.session.remove()
     observer = _autocommit(pg_app)
     held_during_entry_batches = []
@@ -119,7 +119,7 @@ def test_h2_the_entries_foreign_key_is_deferrable_and_still_enforced(pg_app):
 
 
 def test_h2_uploads_over_the_slot_limit_get_429_while_others_proceed(pg_app, monkeypatch):
-    keys = [team_service.create_member(f"A{i}", f"a{i}@example.com", "agent").issued_api_key for i in range(3)]
+    keys = [team_service.create_member(f"A{i}", f"a{i}@example.com", "agent", actor=team_service.OPERATOR).issued_api_key for i in range(3)]
     db.session.remove()
     real_parse = dl.parse_transcript
     entered = threading.Semaphore(0)
@@ -155,7 +155,7 @@ def test_h2_uploads_over_the_slot_limit_get_429_while_others_proceed(pg_app, mon
 
 
 def test_m2_a_repository_conflict_is_audited(pg_app):
-    squatter = team_service.create_member("Agent B", "b@example.com", "agent")
+    squatter = team_service.create_member("Agent B", "b@example.com", "agent", actor=team_service.OPERATOR)
     db.session.remove()
     client = pg_app.test_client()
     genuine = _transcript(3)
@@ -187,7 +187,7 @@ def test_m2_a_repository_conflict_is_audited(pg_app):
 
 
 def test_low_role_change_reset_of_the_last_synced_commit_is_audited(pg_app):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     admin_id = admin.id
     source = service.create_source({"name": "ev", "role": "evidence", "provider": "local",
                                     "repository": "/srv/ev"})

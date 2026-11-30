@@ -1227,8 +1227,13 @@ def audit_log():
         description: Missing or invalid API key
     """
     from app.models.audit_log import AuditLog
+    from app.services import people_permissions
 
+    actor = g.current_team_member
     query = AuditLog.query
+    if not people_permissions.is_admin(actor):
+        # Per-person tables hold personal data (background checks, account emails, rejection reasons).
+        query = query.filter(~AuditLog.table_name.in_(people_permissions.RESTRICTED_AUDIT_TABLES))
 
     table_filter = request.args.get("table")
     if table_filter:
@@ -1279,8 +1284,8 @@ def audit_log():
         "table_name": e.table_name,
         "record_id": e.record_id,
         "action": e.action,
-        "old_values": redact_values(e.old_values),
-        "new_values": redact_values(e.new_values),
+        "old_values": people_permissions.audit_values_for(actor, e.table_name, redact_values(e.old_values)),
+        "new_values": people_permissions.audit_values_for(actor, e.table_name, redact_values(e.new_values)),
         "changed_by": e.changed_by,
         "changed_by_name": members.get(e.changed_by) if e.changed_by else None,
         "changed_at": e.changed_at.isoformat() if e.changed_at else None,

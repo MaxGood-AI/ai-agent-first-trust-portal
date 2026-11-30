@@ -238,9 +238,9 @@ def app(monkeypatch):
 @pytest.fixture
 def members(app):
     return {
-        "admin": team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True),
-        "agent": team_service.create_member("Agent", "agent@example.com", "agent"),
-        "client": team_service.create_member("Client", "client@example.com", "client", company="Auditor"),
+        "admin": team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR),
+        "agent": team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR),
+        "client": team_service.create_member("Client", "client@example.com", "client", company="Auditor", actor=team_service.OPERATOR),
     }
 
 

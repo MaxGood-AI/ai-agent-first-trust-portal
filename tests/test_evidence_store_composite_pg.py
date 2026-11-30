@@ -60,7 +60,7 @@ def test_composite_checksums_conform_and_record_the_full_object_sha256(pg_app, s
     assert (against["status"], against["versions_checked"]) == ("valid", 1)
 
     client = pg_app.test_client()
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     listed = client.get("/api/evidence-store/objects", headers={"X-API-Key": admin.issued_api_key}).get_json()
     composite = {item["key"]: item["composite_checksum"] for item in listed["items"]}
     assert composite[LOG_KEY] == composite_sha256(TRANSCRIPT)
@@ -164,7 +164,7 @@ def test_objects_without_a_sha256_checksum_stay_non_conforming(pg_app, s3, check
 
 
 def test_an_acknowledged_non_conforming_version_that_now_has_a_composite_checksum_fails(pg_app, s3):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     version = s3.put(REVIEW_KEY, REVIEW, checksum=None)
     run_sync()
     service.acknowledge(record(REVIEW_KEY), "uploaded before the checksum rule", admin.id)

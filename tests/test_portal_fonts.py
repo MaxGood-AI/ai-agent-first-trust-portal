@@ -38,7 +38,7 @@ def client(app_ctx):
 
 @pytest.fixture
 def headers(app_ctx):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     return {"X-API-Key": admin.issued_api_key}
 
 

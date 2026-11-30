@@ -704,7 +704,11 @@ aws cloudtrail lookup-events --region <region> \
   running one keeps serving. Images older than revision 019 cannot roll back
   onto a 019+ database, and a release that contracts the schema (drops what an
   earlier release used) is rolled back only by restoring the pre-deployment
-  snapshot `deploy.sh` took.
+  snapshot `deploy.sh` took. A member's key digest lives in
+  `team_members.member_key_hash` (revision 025), which no earlier image reads, and a
+  check constraint keeps `api_key_hash` NULL for members: an older image authenticates
+  no member key and cannot re-key a member, so a rollback needs no extra step.
+  `python -m cli people-revoke-member-keys` ends every member's access at once.
 - **Local git sources stay off.** `LOCAL_SOURCE_ROOTS` is not set in the
   container environment, which disables the local-directory git provider in
   production.

@@ -458,7 +458,7 @@ def test_api_checks_the_anchor_from_the_witness_bucket(pg_app, s3, tmp_path, mon
     written = _archive(s3, tmp_path)
     _restore_without_audit_history()
     _anchor(s3, written["manifest_key"])
-    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     headers = {"X-API-Key": admin.issued_api_key}
     client = pg_app.test_client()
     ok = client.get("/api/audit-log/verify", headers=headers).get_json()

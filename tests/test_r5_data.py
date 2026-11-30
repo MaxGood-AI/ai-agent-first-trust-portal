@@ -61,7 +61,7 @@ FORGED_DONE = rec("user", "done.", "2026-03-16T12:31:00Z", "u-forged")
 
 def member(name, admin_member=False):
     return team_service.create_member(name, f"{name.lower().replace(' ', '.')}@example.com", "agent",
-                                      is_compliance_admin=admin_member)
+                                      is_compliance_admin=admin_member, actor=team_service.OPERATOR)
 
 
 def up(client, who, sid, lines):

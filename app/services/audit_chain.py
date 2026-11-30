@@ -46,7 +46,7 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 # Keys that must never be shown from audit rows written before secrets were
 # digested (migration 016). Values already in "sha256:<hex>" form are kept.
-SENSITIVE_KEYS = {"api_key", "api_key_hash", "encrypted_credentials"}
+SENSITIVE_KEYS = {"api_key", "api_key_hash", "member_key_hash", "encrypted_credentials"}
 
 _V2_PART = """
     || CASE WHEN hash_version = 2

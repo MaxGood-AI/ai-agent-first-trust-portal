@@ -29,7 +29,7 @@ def client(app_ctx):
 
 @pytest.fixture
 def admin(app_ctx):
-    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 def _session_data(client, app):
@@ -62,15 +62,15 @@ def test_session_cookie_flags(app_ctx, client, admin):
 def test_regenerating_a_key_ends_existing_sessions(client, admin):
     login(client, admin)
     assert client.get("/admin/", headers={"Accept": "text/html"}).status_code == 200
-    team_service.regenerate_key(admin.id)
+    team_service.regenerate_key(admin.id, actor=team_service.OPERATOR)
     resp = client.get("/admin/", headers={"Accept": "text/html"})
     assert resp.status_code == 302 and "/admin/login" in resp.headers["Location"]
 
 
 def test_deactivation_ends_existing_sessions(client, admin):
-    team_service.create_member("Second Admin", "second@example.com", "human", is_compliance_admin=True)
+    team_service.create_member("Second Admin", "second@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     login(client, admin)
-    team_service.deactivate_member(admin.id)
+    team_service.deactivate_member(admin.id, actor=team_service.OPERATOR)
     assert client.get("/admin/", headers={"Accept": "text/html"}).status_code == 302
 
 
@@ -270,7 +270,7 @@ def test_settings_reject_non_http_urls(client, admin):
 # ----- role scoping -----
 
 def test_client_keys_are_read_only(client, app_ctx):
-    reviewer = team_service.create_member("Reviewer", "r@example.com", "client")
+    reviewer = team_service.create_member("Reviewer", "r@example.com", "client", actor=team_service.OPERATOR)
     headers = {"X-API-Key": reviewer.issued_api_key}
     db.session.add(Control(id="c1", name="MFA", category="security"))
     db.session.commit()
@@ -284,7 +284,7 @@ def test_client_keys_are_read_only(client, app_ctx):
 
 
 def test_writers_can_write(client, app_ctx):
-    agent = team_service.create_member("Agent", "a@example.com", "agent")
+    agent = team_service.create_member("Agent", "a@example.com", "agent", actor=team_service.OPERATOR)
     resp = client.post("/api/controls", headers={"X-API-Key": agent.issued_api_key},
                        json={"name": "x", "category": "security"})
     assert resp.status_code == 201

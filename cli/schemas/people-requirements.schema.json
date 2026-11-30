@@ -40,17 +40,18 @@
       "renew": {
         "type": "object",
         "properties": {
-          "every_days": { "type": "integer", "minimum": 1 },
-          "on_policy_change_days": { "type": "integer", "minimum": 1 }
+          "every_days": { "type": "integer", "minimum": 1, "maximum": 3660 },
+          "on_policy_change_days": { "type": "integer", "minimum": 1, "maximum": 365 }
         }
       },
       "due": {
         "type": "object",
         "properties": {
-          "days_after_start": { "type": "integer", "minimum": 0 },
-          "hours_after_end": { "type": "integer", "minimum": 0 }
+          "days_after_start": { "type": "integer", "minimum": 0, "maximum": 365 },
+          "hours_after_end": { "type": "integer", "minimum": 0, "maximum": 8760 }
         }
       },
+      "max_devices": { "type": "integer", "minimum": 1, "maximum": 50, "description": "per_device only: the most devices one person may hold (default 10)" },
       "approver": { "type": "string", "enum": ["manager", "admin"] },
       "visibility": { "type": "string", "enum": ["person_and_manager", "admin_only"] },
       "test": {

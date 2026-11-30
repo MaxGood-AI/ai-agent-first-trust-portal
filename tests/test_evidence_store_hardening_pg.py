@@ -55,7 +55,7 @@ def _refused(statement, params=None):
 # --------------------------------------------------------------------------
 
 def test_a_store_export_never_replaces_entries_submitted_through_the_api(pg_app, s3):
-    member = team_service.create_member("Member", "member@example.com", "human")
+    member = team_service.create_member("Member", "member@example.com", "human", actor=team_service.OPERATOR)
     assert _upload(pg_app.test_client(), member, "sess-api", LONGER).status_code < 300
     forged = (rec("user", "ship it now", "2026-03-16T12:00:00Z", "zz1") + "\n").encode()
     key = "decision-logs/2026-01-01T000000Z_sess-api.jsonl"
@@ -80,7 +80,7 @@ def test_a_store_export_never_replaces_entries_submitted_through_the_api(pg_app,
 
 
 def test_a_store_prefix_export_never_truncates_a_session(pg_app, s3):
-    member = team_service.create_member("Member", "member@example.com", "human")
+    member = team_service.create_member("Member", "member@example.com", "human", actor=team_service.OPERATOR)
     assert _upload(pg_app.test_client(), member, "sess-api2", LONGER).status_code < 300
     key = "decision-logs/2026-01-01T000000Z_sess-api2.jsonl"
     s3.put(key, TRANSCRIPT)  # a strict prefix of the stored entries
@@ -95,7 +95,7 @@ def test_a_store_prefix_export_never_truncates_a_session(pg_app, s3):
 
 
 def test_the_store_extends_an_api_session_exactly_and_then_holds_it(pg_app, s3):
-    member = team_service.create_member("Member", "member@example.com", "human")
+    member = team_service.create_member("Member", "member@example.com", "human", actor=team_service.OPERATOR)
     client = pg_app.test_client()
     assert _upload(client, member, "sess-ext", TRANSCRIPT).status_code < 300
     s3.put("decision-logs/2026-01-02T000000Z_sess-ext.jsonl", LONGER)
@@ -220,8 +220,8 @@ def test_a_short_retained_upload_fails_until_an_admin_lowers_the_floor(pg_app, s
     restored = _verify(s3)
     assert restored["status"] == "broken"
     assert any(k == key and "retention floor" in issue for k, issue in _failures(restored))
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     args = ("evidence-store", "set-retention-floor", "--days")
     code, out = _cli(migrated_pg_url, monkeypatch, *args, "1", "--reason", "x", "--admin", agent.email)
     assert code == 2 and "not an active compliance admin" in out
@@ -433,7 +433,7 @@ def test_keys_with_control_characters_are_recorded_escaped(pg_app, s3, migrated_
     assert run.counts["anomalies"] == 0 and run_sync().status == "unchanged"
     broken = _verify(s3)
     assert broken["listing"]["unrecorded_count"] == 0 and broken["records"]["failure_count"] == 1
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     code, out = _cli(migrated_pg_url, monkeypatch, "evidence-store", "acknowledge", "--key", row.key, "--version-id",
                      version, "--reason", "a test upload without a checksum", "--admin", admin.email)
     assert code == 0, out
@@ -496,7 +496,7 @@ def test_acknowledge_a_file_of_versions(pg_app, s3, migrated_pg_url, monkeypatch
     second = s3.put("codex-reviews/b.md", REVIEW, checksum=None)
     s3.put(REVIEW_KEY, REVIEW)
     run_sync()
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     lines = [json.dumps({"key": "codex-reviews/a.md", "version_id": first}), "",
              json.dumps({"key": "codex-reviews/b.md", "version_id": second}), "not json",
              json.dumps({"key": REVIEW_KEY, "version_id": record(REVIEW_KEY).version_id}),
@@ -529,7 +529,7 @@ def test_records_of_a_former_bucket_are_handled_by_naming_it(pg_app, s3, migrate
     review = old.put(REVIEW_KEY, REVIEW)
     run, created = scheduler.enqueue_evidence_store_sync(former, "manual")
     assert created and scheduler.execute_claimed("evidence_store_sync", run.id) == "executed"
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     base = ("evidence-store", "acknowledge", "--key", "codex-reviews/old.md", "--version-id", version, "--reason",
             "uploaded by an early producer", "--admin", admin.email)
     code, out = _cli(migrated_pg_url, monkeypatch, *base)

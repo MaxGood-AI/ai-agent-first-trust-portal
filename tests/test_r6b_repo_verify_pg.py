@@ -159,7 +159,7 @@ def test_repo_import_without_a_commit_is_unverifiable_and_runs_resume(evidence, 
 def test_repo_check_through_the_admin_api(evidence, pg_app):
     from app.services import team_service
 
-    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     body = pg_app.test_client().get("/api/decision-log/verify?against_repo=true&max_sessions=10",
                                     headers={"X-API-Key": admin.issued_api_key}).get_json()
     assert body["status"] == "valid" and body["decision_logs"]["against_repo"]["versions_checked"] == 1

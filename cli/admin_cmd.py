@@ -70,6 +70,11 @@ git working tree is refused. Nothing a command prints (stdout) or logs
     Recompute every person's compliance items from the roster and the requirements
     and roll the tests up (``app.services.people_service.reconcile``); writes only
     real differences. Run it from a scheduler to keep the tests' results current.
+``python -m cli people-revoke-member-keys``
+    Revoke the API key of every ``member`` account (a person is re-keyed afterwards with
+    ``POST /api/people/<id>/api-key``). Member key digests live in ``team_members.member_key_hash``,
+    which no release before the per-person features reads, so a rollback does not need it; it ends
+    every member's access at once.
 ``python -m cli run-jobs``
     Execute every queued collector run, git-source sync and evidence-store sync now, in this
     process (useful where no gunicorn worker runs the scheduler).
@@ -147,6 +152,8 @@ def add_parsers(subparsers) -> None:
     arm.add_argument("--note", default=None, help="Why the witness is armed (at most 500 characters)")
     subparsers.add_parser("audit-publish-head", help="Publish the audit chain head to the witness bucket now")
     subparsers.add_parser("people-reconcile", help="Recompute per-person compliance items and roll the tests up")
+    subparsers.add_parser("people-revoke-member-keys",
+                          help="Revoke every member account's API key")
     subparsers.add_parser("run-jobs", help="Execute queued collector runs, git syncs and evidence-store syncs now")
 
 
@@ -390,7 +397,8 @@ def run(args, out=sys.stdout) -> int:
             except KeyFileError as exc:
                 out.write(f"error: {exc}\n")
                 return 2
-            member = team_service.create_member(args.name, args.email, "human", is_compliance_admin=True)
+            member = team_service.create_member(args.name, args.email, "human", is_compliance_admin=True,
+                                                actor=team_service.OPERATOR)
             write_key_file(key_file, member.issued_api_key)
             out.write(f"Created compliance admin {member.name} ({member.id}); its API key (stored only as a "
                       f"hash) is in {key_file} (mode 0600).\n")
@@ -408,7 +416,7 @@ def run(args, out=sys.stdout) -> int:
             if member is None:
                 out.write(f"error: no single member matches {args.member!r}\n")
                 return 2
-            member = team_service.regenerate_key(member.id)
+            member = team_service.regenerate_key(member.id, actor=team_service.OPERATOR)
             write_key_file(key_file, member.issued_api_key)
             out.write(f"New API key for {member.name} ({member.id}) is in {key_file} (mode 0600); the previous "
                       "key no longer works.\n")
@@ -621,6 +629,12 @@ def run(args, out=sys.stdout) -> int:
             rolled = counts.get("rollup", {})
             out.write(f"Items created {counts['created']}, closed {counts['closed']}, updated {counts['updated']}; "
                       f"tests fed {rolled.get('tests', 0)}, written {rolled.get('written', 0)}.\n")
+            return 0
+
+        if args.command == "people-revoke-member-keys":
+            from app.services import team_service
+
+            out.write(f"Revoked {team_service.revoke_member_keys()} member key(s).\n")
             return 0
 
         if args.command == "run-jobs":

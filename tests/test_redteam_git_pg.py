@@ -29,8 +29,8 @@ def _audit(table):
 
 
 def test_upload_versions_are_audited_with_content_digests(pg_app):
-    genuine = team_service.create_member("Agent A", "a@example.com", "agent")
-    other = team_service.create_member("Agent B", "b@example.com", "agent")
+    genuine = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR)
+    other = team_service.create_member("Agent B", "b@example.com", "agent", actor=team_service.OPERATOR)
     client = pg_app.test_client()
 
     def upload(member, body):
@@ -124,7 +124,7 @@ def test_sync_outcome_is_compare_and_set_under_the_run_guard(pg_app, tmp_path, m
 
 
 def test_real_deadlock_error_is_detected_and_the_upload_retried(pg_app, monkeypatch):
-    member = team_service.create_member("Agent", "ag@example.com", "agent")
+    member = team_service.create_member("Agent", "ag@example.com", "agent", actor=team_service.OPERATOR)
     real = evidence_import.import_decision_log
     seen = []
 

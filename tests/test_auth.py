@@ -25,13 +25,13 @@ def client(app_ctx):
 
 @pytest.fixture
 def member(app_ctx):
-    return team_service.create_member("Test User", "test@example.com", "human")
+    return team_service.create_member("Test User", "test@example.com", "human", actor=team_service.OPERATOR)
 
 
 @pytest.fixture
 def admin_member(app_ctx):
     return team_service.create_member("Admin", "admin@example.com", "human",
-                                      is_compliance_admin=True)
+                                      is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 # --- Public routes (no auth required) ---
@@ -122,7 +122,7 @@ def test_invalid_api_key(client):
 # --- Inactive member ---
 
 def test_inactive_member_rejected(client, member):
-    team_service.deactivate_member(member.id)
+    team_service.deactivate_member(member.id, actor=team_service.OPERATOR)
     resp = client.get("/api/compliance-score",
                       headers={"X-API-Key": member.issued_api_key})
     assert resp.status_code == 401

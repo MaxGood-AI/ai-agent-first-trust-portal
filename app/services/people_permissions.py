@@ -20,13 +20,34 @@ Rules that hold for every cell:
 - A manager is the person named in the subject's ``manager_id``; the scope covers direct
   reports only, and only a ``human`` can manage (a ``member`` key reaches only its own items).
 - Only a ``human`` who is a compliance admin holds the admin scope.
-- Nobody approves a submission they made (:func:`may_review`), and a requirement whose
-  approver is ``admin`` is approved by an admin only.
+- Nobody approves a submission they made, and nobody approves an item about themselves,
+  whoever submitted it (:func:`may_review`); a requirement whose approver is ``admin`` is
+  approved by an admin only.
+- Nobody manages their own items: waiving, restoring or removing a device of one's own item,
+  and changing one's own manager, job role, systems or dates, are refused (``people_service``);
+  another human compliance admin does. Account changes (create, deactivate, re-key) follow
+  ``team_service.authorize_account_change``.
 - An item whose visibility is ``admin_only`` is invisible to the person and the manager
   (:func:`may_see_requirement`).
 """
 
 from dataclasses import dataclass
+
+# Audit-log rows of these tables hold personal data and reach a human compliance admin only.
+RESTRICTED_AUDIT_TABLES = ("person_requirements", "person_obligations", "person_submissions")
+# The personal columns of team_members rows, left out of audit-log rows for everyone but those admins.
+PERSON_AUDIT_COLUMNS = ("manager_id", "job_role", "start_date", "end_date", "systems")
+
+
+def audit_values_for(actor, table_name, values):
+    """``values`` (an audit row's old or new values) as ``actor`` may see them.
+
+    A human compliance admin sees everything; everyone else loses the personal columns of
+    ``team_members`` rows (the per-person tables are filtered out of their queries).
+    """
+    if values is None or table_name != "team_members" or is_admin(actor):
+        return values
+    return {key: value for key, value in values.items() if key not in PERSON_AUDIT_COLUMNS}
 
 
 @dataclass(frozen=True)
@@ -93,15 +114,17 @@ def may_submit(actor_scope: Scope, requirement) -> bool:
     return requirement.kind != "admin_record" or actor_scope.manage
 
 
-def may_review(actor, actor_scope: Scope, requirement, submission) -> bool:
-    """True when ``actor`` may approve or reject ``submission``.
+def may_review(actor, actor_scope: Scope, requirement, submission, subject) -> bool:
+    """True when ``actor`` may approve or reject ``submission`` about ``subject``.
 
-    Never one's own submission; a requirement approved by ``admin`` only by an admin;
-    a manager reviews only the items the manager may see.
+    Never one's own submission and never an item whose subject is the actor (whoever
+    submitted it); a requirement approved by ``admin`` only by an admin; a manager
+    reviews only the items the manager may see. ``subject`` is the person the item is
+    about and is required: without one nothing is approved.
     """
-    if not actor_scope.review or not may_see_requirement(actor_scope, requirement):
+    if subject is None or not actor_scope.review or not may_see_requirement(actor_scope, requirement):
         return False
-    if submission.submitted_by == actor.id:
+    if submission.submitted_by == actor.id or subject.id == actor.id:
         return False
     if (requirement.rules.get("approver") or "manager") == "admin":
         return actor_scope.manage

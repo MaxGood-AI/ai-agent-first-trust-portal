@@ -74,8 +74,8 @@ def _listing(client, member, sid):
 
 def test_nb_member_append_after_the_repository_import_is_refused(pg_app):
     client = pg_app.test_client()
-    member = team_service.create_member("Member B", "b@example.com", "agent")
-    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True)
+    member = team_service.create_member("Member B", "b@example.com", "agent", actor=team_service.OPERATOR)
+    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     assert _upload(client, member, "window", GENUINE[:1]).status_code in (200, 201)
     assert _repo("window", GENUINE).status == "replaced"           # the repository extends it
     before = db.session.execute(text("SELECT count(*) FROM audit_log")).scalar()
@@ -98,7 +98,7 @@ def test_nb_member_append_after_the_repository_import_is_refused(pg_app):
 
 def test_nb_entries_after_the_repository_supplied_ones_never_count(pg_app):
     client = pg_app.test_client()
-    member = team_service.create_member("Member B", "b@example.com", "agent")
+    member = team_service.create_member("Member B", "b@example.com", "agent", actor=team_service.OPERATOR)
     _repo("legacy", GENUINE)
     # An entry stored after the repository's (e.g. before this rule existed).
     db.session.add(DecisionLogEntry(session_id="legacy", role="user", content_text="done.", is_verification=True))
@@ -112,7 +112,7 @@ def test_nb_entries_after_the_repository_supplied_ones_never_count(pg_app):
 
 def test_low_empty_repository_file_for_a_squatted_session_is_a_conflict(pg_app):
     client = pg_app.test_client()
-    member = team_service.create_member("Member B", "b@example.com", "agent")
+    member = team_service.create_member("Member B", "b@example.com", "agent", actor=team_service.OPERATOR)
     assert _upload(client, member, "empty", GENUINE + [DONE]).status_code in (200, 201)
     result = _repo("empty", [json.dumps({"type": "summary", "summary": "metadata only"})])
     assert (result.status, result.conflict) == ("replaced", True)
@@ -163,7 +163,7 @@ def test_nc_forged_conflict_step_is_detected(pg_app, app_url, variant):
 
 def test_nc_genuine_repository_conflict_verifies(pg_app):
     client = pg_app.test_client()
-    member = team_service.create_member("Member B", "b@example.com", "agent")
+    member = team_service.create_member("Member B", "b@example.com", "agent", actor=team_service.OPERATOR)
     assert _upload(client, member, "real", GENUINE[:2] + [DONE]).status_code in (200, 201)
     result = _repo("real", GENUINE)
     assert (result.status, result.conflict) == ("replaced", True)

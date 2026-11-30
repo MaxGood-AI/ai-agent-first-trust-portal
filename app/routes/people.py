@@ -14,7 +14,7 @@ import logging
 
 from flask import Blueprint, Response, flash, g, redirect, render_template, request, url_for
 
-from app.auth import login_session, logout_session, require_admin, require_api_key
+from app.auth import login_session, logout_session, require_api_key, require_people_admin
 from app.models import db, PersonObligation, PersonRequirement, PersonSubmission, TeamMember
 from app.routes.people_api import submission_data
 from app.security import safe_next_url
@@ -259,7 +259,7 @@ def review():
 
 @people_bp.route("/admin/people")
 @require_api_key
-@require_admin
+@require_people_admin
 def admin_people():
     """Roster, matrix of people by item, totals and the review queue (compliance admins)."""
     actor = g.current_team_member
@@ -270,7 +270,7 @@ def admin_people():
 
 @people_bp.route("/admin/people/reconcile", methods=["POST"])
 @require_api_key
-@require_admin
+@require_people_admin
 def admin_reconcile():
     """Recompute every person's items and roll the tests up."""
     counts = service.reconcile()
@@ -282,7 +282,7 @@ def admin_reconcile():
 
 @people_bp.route("/admin/people/<person_id>", methods=["POST"])
 @require_api_key
-@require_admin
+@require_people_admin
 def admin_update_person(person_id):
     """Update a person's job role, manager, dates and systems."""
     subject = db.session.get(TeamMember, person_id)
@@ -294,7 +294,7 @@ def admin_update_person(person_id):
     systems = request.form.get("systems", "").strip()
     data["systems"] = [s for s in systems.replace(",", " ").split()] if systems else None
     try:
-        service.apply_person_fields(subject, data)
+        service.apply_person_fields(subject, data, actor=g.current_team_member)
         db.session.flush()
         service.reconcile()
         db.session.commit()
@@ -307,18 +307,28 @@ def admin_update_person(person_id):
 
 @people_bp.route("/admin/people/<person_id>/api-key", methods=["POST"])
 @require_api_key
-@require_admin
+@require_people_admin
 def admin_issue_key(person_id):
     """Issue a person a new API key; the page shows it once, in the response body only."""
     subject = db.session.get(TeamMember, person_id)
     if subject is None or not subject.is_person:
         flash("Person not found.", "error")
         return redirect(url_for("people.admin_people"))
-    member = team_service.regenerate_key(person_id)
+    try:
+        member = team_service.regenerate_key(person_id, actor=g.current_team_member)
+    except team_service.AccountPermissionError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("people.person", person_id=person_id)), 403
+    issued_key = member.issued_api_key  # shown once, below, whatever else fails
     actor = g.current_team_member
     actor_scope = perms.scope(actor, member)
     managers = [m for m in TeamMember.query.filter_by(role="human", is_active=True).order_by(TeamMember.name)
                 if m.id != member.id]
-    return render_template("people/person.html", person=member, items=service.obligations_for(actor, member),
+    try:
+        items = service.obligations_for(actor, member)
+    except service.PeopleError:
+        logger.exception("listing items after issuing a key failed")
+        items = []
+    return render_template("people/person.html", person=member, items=items,
                            scope=actor_scope, managers=managers, job_roles=service.known_job_roles(),
-                           issued_key=member.issued_api_key, queue=[])
+                           issued_key=issued_key, queue=[])

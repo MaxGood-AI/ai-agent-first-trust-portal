@@ -52,7 +52,7 @@ def client(app_ctx):
 
 @pytest.fixture
 def member(app_ctx):
-    return team_service.create_member("Test Agent", "agent@example.com", "agent")
+    return team_service.create_member("Test Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
 
 
 def _auth_headers(member):
@@ -160,7 +160,7 @@ def test_shorter_export_keeps_stored_transcript(client, member):
 
 
 def test_client_role_cannot_upload(client, app_ctx):
-    reviewer = team_service.create_member("Reviewer", "r@example.com", "client")
+    reviewer = team_service.create_member("Reviewer", "r@example.com", "client", actor=team_service.OPERATOR)
     resp = _upload(client, reviewer, "client-session", SAMPLE_JSONL)
     assert resp.status_code == 403
 
@@ -183,7 +183,7 @@ def test_sessions_list_is_paginated_with_digests(client, member):
 
 
 def test_sessions_hidden_from_clients(client, app_ctx):
-    reviewer = team_service.create_member("Reviewer", "r@example.com", "client")
+    reviewer = team_service.create_member("Reviewer", "r@example.com", "client", actor=team_service.OPERATOR)
     resp = client.get("/api/decision-log/sessions", headers=_auth_headers(reviewer))
     assert resp.status_code == 403
 
@@ -249,8 +249,8 @@ def _jsonl(texts):
 
 
 def test_another_members_forged_transcript_is_rejected(client, app_ctx):
-    genuine = team_service.create_member("Agent A", "a@example.com", "agent")
-    other = team_service.create_member("Agent B", "b@example.com", "agent")
+    genuine = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR)
+    other = team_service.create_member("Agent B", "b@example.com", "agent", actor=team_service.OPERATOR)
     assert _upload(client, genuine, "sess-genuine", _jsonl(["genuine decision", "done."])).get_json()["status"] \
         == "created"
     forged = _jsonl(["forged: approve without review", "totally different", "x" * 500])
@@ -269,8 +269,8 @@ def test_another_members_forged_transcript_is_rejected(client, app_ctx):
 
 
 def test_an_extension_by_another_member_is_forbidden(client, app_ctx):
-    genuine = team_service.create_member("Agent A", "a@example.com", "agent")
-    other = team_service.create_member("Agent B", "b@example.com", "agent")
+    genuine = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR)
+    other = team_service.create_member("Agent B", "b@example.com", "agent", actor=team_service.OPERATOR)
     _upload(client, genuine, "sess-ext", _jsonl(["one", "two"]))
     resp = _upload(client, other, "sess-ext", _jsonl(["one", "two", "three"]))
     assert resp.status_code == 403

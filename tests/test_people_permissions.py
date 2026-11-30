@@ -51,8 +51,8 @@ def test_matrix_cells(world):
 
 
 def test_agents_clients_and_inactive_have_no_scope(world):
-    agent = team_service.create_member("Bot", "bot@example.com", "agent", is_compliance_admin=True)
-    client = team_service.create_member("Reviewer", "rev@example.com", "client")
+    agent = team_service.create_member("Bot", "bot@example.com", "agent", is_compliance_admin=True, actor=team_service.OPERATOR)
+    client = team_service.create_member("Reviewer", "rev@example.com", "client", actor=team_service.OPERATOR)
     assert perms.scope(agent, world["sales"]) == perms.NO_SCOPE
     assert perms.scope(client, world["sales"]) == perms.NO_SCOPE
     assert perms.scope(world["admin"], agent) == perms.NO_SCOPE
@@ -60,7 +60,7 @@ def test_agents_clients_and_inactive_have_no_scope(world):
     world["manager"].is_active = False
     assert perms.scope(world["manager"], world["sales"]) == perms.NO_SCOPE
     expired = team_service.create_member("Old", "old@example.com", "human",
-                                         expires_at=datetime.now(timezone.utc) - timedelta(days=1))
+                                         expires_at=datetime.now(timezone.utc) - timedelta(days=1), actor=team_service.OPERATOR)
     assert perms.scope(expired, expired) == perms.NO_SCOPE
     assert perms.scope(None, world["sales"]) == perms.NO_SCOPE
     assert perms.scope(world["admin"], None) == perms.NO_SCOPE
@@ -93,14 +93,18 @@ def test_submit_rules():
 
 def test_nobody_reviews_their_own_submission_and_admin_items_need_an_admin():
     actor = SimpleNamespace(id="a")
+    subject = SimpleNamespace(id="s")
     own = SimpleNamespace(submitted_by="a")
     other = SimpleNamespace(submitted_by="b")
     by_manager = requirement(approver="manager")
     by_admin = requirement(approver="admin")
-    assert not perms.may_review(actor, perms.MANAGER_SCOPE, by_manager, own)
-    assert perms.may_review(actor, perms.MANAGER_SCOPE, by_manager, other)
-    assert not perms.may_review(actor, perms.MANAGER_SCOPE, by_admin, other)
-    assert perms.may_review(actor, perms.ADMIN_SCOPE, by_admin, other)
-    assert not perms.may_review(actor, perms.SELF_SCOPE, by_manager, other)
-    assert not perms.may_review(actor, perms.ADMIN_SCOPE, by_manager, own)
-    assert not perms.may_review(actor, perms.MANAGER_SCOPE, requirement(visibility="admin_only"), other)
+    assert not perms.may_review(actor, perms.MANAGER_SCOPE, by_manager, own, subject)
+    assert perms.may_review(actor, perms.MANAGER_SCOPE, by_manager, other, subject)
+    assert not perms.may_review(actor, perms.MANAGER_SCOPE, by_admin, other, subject)
+    assert perms.may_review(actor, perms.ADMIN_SCOPE, by_admin, other, subject)
+    assert not perms.may_review(actor, perms.SELF_SCOPE, by_manager, other, subject)
+    assert not perms.may_review(actor, perms.ADMIN_SCOPE, by_manager, own, subject)
+    assert not perms.may_review(actor, perms.MANAGER_SCOPE, requirement(visibility="admin_only"), other, subject)
+
+    assert not perms.may_review(actor, perms.ADMIN_SCOPE, by_manager, other, None)  # a missing subject refuses
+    assert not perms.may_review(actor, perms.ADMIN_SCOPE, by_manager, other, actor)  # an item about the actor

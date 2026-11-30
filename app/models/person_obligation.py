@@ -27,6 +27,9 @@ class PersonObligation(db.Model):
     due_at = db.Column(db.DateTime(timezone=True))
     satisfied_until = db.Column(db.DateTime(timezone=True))
     current_submission_id = db.Column(db.String(36), comment="The approved submission that satisfies the obligation")
+    waiver_reason = db.Column(db.Text, comment="Why an admin waived or removed the item (set with waived_by)")
+    waived_by = db.Column(db.String(36), db.ForeignKey("team_members.id"), comment="The admin who waived the item")
+    waived_at = db.Column(db.DateTime(timezone=True))
     created_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
                            onupdate=lambda: datetime.now(timezone.utc))

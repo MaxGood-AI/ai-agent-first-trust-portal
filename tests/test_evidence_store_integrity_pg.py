@@ -341,7 +341,7 @@ def test_the_guard_freezes_records_and_documents(pg_app, s3):
     _pg_error("UPDATE evidence_documents SET sha256 = :s", {"s": "0" * 64})
     _pg_error("UPDATE evidence_documents SET kind = 'pentest-report'")
     _pg_error("DELETE FROM evidence_documents")
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     db.session.execute(text(
         "UPDATE evidence_store_objects SET status = 'erased', erased_at = now(), erased_by = :a, "
         "erasure_reason = 'documented' WHERE id = :i"), {"a": admin.id, "i": review.id})
@@ -353,7 +353,7 @@ def test_the_guard_freezes_records_and_documents(pg_app, s3):
 def test_record_erasure_requires_the_version_to_be_gone(pg_app, s3, migrated_pg_url, monkeypatch):
     s3.put(REVIEW_KEY, REVIEW)
     run_sync()
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     review = record(REVIEW_KEY)
     code, out = _cli(migrated_pg_url, monkeypatch, "evidence-store", "record-erasure", "--key", REVIEW_KEY,
                      "--version-id", review.version_id, "--reason", "purge", "--admin", admin.email)
@@ -363,7 +363,7 @@ def test_record_erasure_requires_the_version_to_be_gone(pg_app, s3, migrated_pg_
 def test_verify_fails_an_erased_record_whose_version_exists(pg_app, s3):
     s3.put(REVIEW_KEY, REVIEW)
     run_sync()
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     tamper("UPDATE evidence_store_objects SET status = 'erased', erased_at = now(), erased_by = :a, "
            "erasure_reason = 'claimed' WHERE key = :k", {"a": admin.id, "k": REVIEW_KEY})
     result = _verify(s3)
@@ -420,8 +420,8 @@ def test_non_conforming_objects_are_hashed_and_can_be_acknowledged(pg_app, s3, m
     row = record(key)
     assert row.status == "non_conforming" and row.sha256 == hashlib.sha256(REVIEW).hexdigest() and row.etag
     assert _verify(s3)["status"] == "broken"
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     args = ("evidence-store", "acknowledge", "--key", key, "--version-id", row.version_id, "--reason")
     code, out = _cli(migrated_pg_url, monkeypatch, *args, "uploaded without a checksum", "--admin", agent.email)
     assert code == 2 and "not an active compliance admin" in out
@@ -450,7 +450,7 @@ def test_document_reads_are_bounded_per_process(pg_app, s3, monkeypatch):
     s3.put(REVIEW_KEY, REVIEW)
     run_sync()
     document = EvidenceDocument.query.one()
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     client = pg_app.test_client()
     url = f"/api/evidence-documents/{document.id}/content"
     monkeypatch.setattr(service, "_READ_SLOTS", threading.BoundedSemaphore(1))
@@ -470,7 +470,7 @@ def test_full_verification_through_the_api_is_a_small_page(pg_app, s3, monkeypat
     populate(s3)
     run_sync()
     monkeypatch.setattr(evidence_store_api, "MAX_FULL_VERIFY_ITEMS", 2)
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     body = pg_app.test_client().get("/api/evidence-store/verify?full=true&max_items=500",
                                     headers={"X-API-Key": admin.issued_api_key}).get_json()
     assert body["records"]["checked"] == 2 and body["next_cursor"] and body["max_items"] == 2
@@ -511,7 +511,7 @@ def test_run_errors_are_sanitized(pg_app, s3, monkeypatch):
 def test_audit_log_filter_lists_the_evidence_store_tables(pg_app):
     from tests.conftest import login
 
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     client = pg_app.test_client()
     login(client, admin)
     page = client.get("/admin/audit-log").data

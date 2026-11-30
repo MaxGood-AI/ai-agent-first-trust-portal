@@ -17,7 +17,7 @@ import logging
 
 from flask import Blueprint, Response, g, jsonify, request
 
-from app.auth import require_admin, require_api_key
+from app.auth import require_api_key, require_people_admin
 from app.models import db, PersonObligation, PersonRequirement, PersonSubmission, TeamMember
 from app.request_limits import loads_limited
 from app.services import people_permissions as perms
@@ -98,8 +98,9 @@ def _file_response(submission_id, subject_check):
         return jsonify({"error": "File not found"}), 404
     logger.info("person_file_download", extra={"submission_id": submission.id, "member_id": _actor().id,
                                                "subject_id": subject.id})
-    response = Response(submission.file_data, mimetype=submission.file_mime_type or "application/octet-stream")
-    response.headers.set("Content-Disposition", "attachment", filename=submission.file_name or submission.id)
+    response = Response(submission.file_data, mimetype=service.safe_file_mime(submission.file_mime_type))
+    response.headers.set("Content-Disposition", "attachment", filename=service.safe_file_name(submission.file_name))
+    response.headers.set("X-Content-Type-Options", "nosniff")
     return response
 
 
@@ -267,13 +268,7 @@ def me_devices():
 
 
 def _devices(subject):
-    labels = set()
-    for obligation in PersonObligation.query.filter_by(member_id=subject.id).all():
-        requirement = db.session.get(PersonRequirement, obligation.requirement_id)
-        if requirement is not None and (requirement.rules.get("subject") == "per_device") \
-                and obligation.status != "not_applicable":
-            labels.add(obligation.subject_key)
-    return sorted(labels)
+    return service.device_labels(subject)
 
 
 def _add_device(subject):
@@ -316,7 +311,7 @@ def me_add_device():
       401:
         description: Missing or invalid API key
       409:
-        description: No device requirement applies to this person
+        description: No device requirement applies to this person, or the person holds the most devices allowed
     """
     return _add_device(_actor())
 
@@ -363,7 +358,7 @@ def list_people():
 
 @people_api_bp.route("/people", methods=["POST"])
 @require_api_key
-@require_admin
+@require_people_admin
 def create_person():
     """Add a person (admin): creates the account and issues its API key, shown once.
     ---
@@ -427,16 +422,13 @@ def create_person():
     person = {key: data[key] for key in ("job_role", "manager_id", "start_date", "end_date", "systems")
               if key in data}
     try:
-        member = team_service.create_member(name, email, role, person=person)
+        member = team_service.create_member(name, email, role, person=person, actor=_actor())
+    except team_service.AccountPermissionError as exc:
+        db.session.rollback()
+        return jsonify({"error": str(exc)}), 403
     except ValueError as exc:
         db.session.rollback()
         return _error(exc)
-    try:
-        service.reconcile()
-        db.session.commit()
-    except Exception:  # noqa: BLE001 - the person exists; reconcile can be re-run
-        db.session.rollback()
-        logger.exception("reconcile after creating a person failed")
     result = service.person_dict(member)
     result["api_key"] = member.issued_api_key
     return jsonify(result), 201
@@ -444,7 +436,7 @@ def create_person():
 
 @people_api_bp.route("/people/<person_id>", methods=["PUT"])
 @require_api_key
-@require_admin
+@require_people_admin
 def update_person(person_id):
     """Update a person's job role, manager, dates or systems (admin).
     ---
@@ -502,7 +494,7 @@ def update_person(person_id):
     if data is None:
         return jsonify({"error": "Request body required"}), 400
     try:
-        service.apply_person_fields(person, data)
+        service.apply_person_fields(person, data, actor=_actor())
         db.session.flush()
         service.reconcile()
         db.session.commit()
@@ -514,7 +506,7 @@ def update_person(person_id):
 
 @people_api_bp.route("/people/<person_id>/api-key", methods=["POST"])
 @require_api_key
-@require_admin
+@require_people_admin
 def issue_person_key(person_id):
     """Issue a person a new API key (admin); the previous key stops working and the new one is shown once.
     ---
@@ -534,14 +526,18 @@ def issue_person_key(person_id):
       401:
         description: Missing or invalid API key
       403:
-        description: Admin access required
+        description: Human compliance admin access required, or the person is another human compliance
+          admin or the caller's own manager (re-keyed only with `python -m cli regenerate-key`)
       404:
         description: No such person
     """
     person = _person_or_404(person_id)
     if person is None:
         return jsonify({"error": "Person not found"}), 404
-    member = team_service.regenerate_key(person.id)
+    try:
+        member = team_service.regenerate_key(person.id, actor=_actor())
+    except team_service.AccountPermissionError as exc:
+        return jsonify({"error": str(exc)}), 403
     return jsonify({"id": member.id, "api_key": member.issued_api_key})
 
 
@@ -685,12 +681,186 @@ def add_person_device(person_id):
       404:
         description: No such person, or outside the caller's scope
       409:
-        description: No device requirement applies to this person
+        description: No device requirement applies to this person, or the person holds the most devices allowed
     """
     person = _person_or_404(person_id)
     if person is None or not perms.scope(_actor(), person).submit:
         return jsonify({"error": "Person not found"}), 404
     return _add_device(person)
+
+
+@people_api_bp.route("/people/<person_id>/devices/<label>/remove", methods=["POST"])
+@require_api_key
+@require_people_admin
+def remove_person_device(person_id, label):
+    """Remove a person's device from their per-device items, with a reason (admin).
+    ---
+    tags:
+      - People
+    security:
+      - ApiKeyAuth: []
+    parameters:
+      - name: person_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: label
+        in: path
+        required: true
+        schema:
+          type: string
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - reason
+            properties:
+              reason:
+                type: string
+                description: Why the device is removed (kept with the change in the audit log)
+    responses:
+      200:
+        description: The person's remaining device labels
+      400:
+        description: A reason is required
+      401:
+        description: Missing or invalid API key
+      403:
+        description: Human compliance admin access required
+      404:
+        description: No such person or device
+    """
+    person = _person_or_404(person_id)
+    if person is None:
+        return jsonify({"error": "Person not found"}), 404
+    data = _json_body() or {}
+    try:
+        service.remove_device(_actor(), person, label, data.get("reason"))
+        db.session.commit()
+    except service.PeopleError as exc:
+        db.session.rollback()
+        return _error(exc)
+    return jsonify({"devices": _devices(person)})
+
+
+def _waive(person_id, obligation_id, waive):
+    person = _person_or_404(person_id)
+    if person is None:
+        return jsonify({"error": "Person not found"}), 404
+    obligation = service.obligation_for(person, obligation_id)
+    if obligation is None:
+        return jsonify({"error": "Item not found"}), 404
+    data = _json_body() or {}
+    try:
+        service.waive_obligation(_actor(), person, obligation, data.get("reason"), waive=waive)
+        db.session.commit()
+    except service.PeopleError as exc:
+        db.session.rollback()
+        return _error(exc)
+    requirement = db.session.get(PersonRequirement, obligation.requirement_id)
+    return jsonify(service.obligation_dict(perms.scope(_actor(), person), obligation, requirement, person))
+
+
+@people_api_bp.route("/people/<person_id>/obligations/<obligation_id>/waive", methods=["POST"])
+@require_api_key
+@require_people_admin
+def waive_person_obligation(person_id, obligation_id):
+    """Waive a person's item with a reason (admin): it is no longer required or counted in the tests.
+    ---
+    tags:
+      - People
+    security:
+      - ApiKeyAuth: []
+    parameters:
+      - name: person_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: obligation_id
+        in: path
+        required: true
+        schema:
+          type: string
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - reason
+            properties:
+              reason:
+                type: string
+    responses:
+      200:
+        description: The waived item
+      400:
+        description: A reason is required
+      401:
+        description: Missing or invalid API key
+      403:
+        description: Human compliance admin access required
+      404:
+        description: No such person or item
+      409:
+        description: The item is already waived or closed
+    """
+    return _waive(person_id, obligation_id, True)
+
+
+@people_api_bp.route("/people/<person_id>/obligations/<obligation_id>/restore", methods=["POST"])
+@require_api_key
+@require_people_admin
+def restore_person_obligation(person_id, obligation_id):
+    """Restore a waived item with a reason (admin): it is required and counted again.
+    ---
+    tags:
+      - People
+    security:
+      - ApiKeyAuth: []
+    parameters:
+      - name: person_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: obligation_id
+        in: path
+        required: true
+        schema:
+          type: string
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - reason
+            properties:
+              reason:
+                type: string
+    responses:
+      200:
+        description: The restored item
+      400:
+        description: A reason is required
+      401:
+        description: Missing or invalid API key
+      403:
+        description: Human compliance admin access required
+      404:
+        description: No such person or item
+      409:
+        description: The item is not waived
+    """
+    return _waive(person_id, obligation_id, False)
 
 
 @people_api_bp.route("/submissions/<submission_id>/file")
@@ -856,7 +1026,7 @@ def people_compliance():
 
 @people_api_bp.route("/people/requirements")
 @require_api_key
-@require_admin
+@require_people_admin
 def list_requirements():
     """List the per-person requirements imported from the people-requirements dataset (admin).
     ---
@@ -888,7 +1058,7 @@ def list_requirements():
 
 @people_api_bp.route("/people/reconcile", methods=["POST"])
 @require_api_key
-@require_admin
+@require_people_admin
 def reconcile_people():
     """Recompute every person's items from the roster and requirements, and roll the tests up (admin).
     ---
@@ -916,7 +1086,7 @@ def _csv_cell(value):
 
 @people_api_bp.route("/people/export")
 @require_api_key
-@require_admin
+@require_people_admin
 def export_people():
     """Export every item's status as CSV for an auditor (admin). No files and no free-text answers.
     ---
@@ -936,7 +1106,10 @@ def export_people():
       403:
         description: Admin access required
     """
-    rows = service.export_rows(_actor())
+    try:
+        rows = service.export_rows(_actor())
+    except service.PeopleError as exc:
+        return _error(exc)
     buffer = io.StringIO()
     columns = list(rows[0]) if rows else ["person", "email", "requirement", "status"]
     writer = csv.writer(buffer)

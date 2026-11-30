@@ -125,7 +125,7 @@ def stranger():
     """A human who manages nobody and is no admin."""
     from app.services import team_service
 
-    return team_service.create_member("Hal Human", "hal@example.com", "human")
+    return team_service.create_member("Hal Human", "hal@example.com", "human", actor=team_service.OPERATOR)
 
 
 def test_multipart_upload_and_file_download_scopes(client, app_ctx):
@@ -274,8 +274,8 @@ def test_devices_api(client, app_ctx):
 def test_agents_and_clients_hold_no_items(client, app_ctx):
     from app.services import team_service
 
-    agent = team_service.create_member("Bot", "bot@example.com", "agent")
-    reviewer = team_service.create_member("Reviewer", "rev@example.com", "client")
+    agent = team_service.create_member("Bot", "bot@example.com", "agent", actor=team_service.OPERATOR)
+    reviewer = team_service.create_member("Reviewer", "rev@example.com", "client", actor=team_service.OPERATOR)
     assert client.get("/api/me/obligations", headers=headers(agent)).status_code == 403
     assert client.get("/api/people", headers=headers(agent)).get_json() == {"people": []}
     assert client.get("/api/people", headers=headers(reviewer)).status_code == 403

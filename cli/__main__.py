@@ -13,6 +13,7 @@ Commands:
   audit-witness-arm  Arm the audit witness (owner role; heads are published only once armed)
   audit-publish-head  Publish the audit chain head to the witness bucket
   people-reconcile  Recompute per-person compliance items and roll the tests up
+  people-revoke-member-keys  Revoke every member account's API key
   run-jobs       Execute queued collector runs, git-source syncs and evidence-store syncs now
   git-source     Manage git sources (list, add, set-commit, sync)
   evidence-store Sync and inspect the evidence store; record a documented erasure
@@ -76,7 +77,7 @@ def main(argv=None):
     if args.command in ("create-admin", "regenerate-key", "audit-verify", "audit-verify-archive",
                         "audit-archive-manifest",
                         "audit-witness-arm", "audit-anchor", "audit-publish-head", "run-jobs",
-                        "people-reconcile"):
+                        "people-reconcile", "people-revoke-member-keys"):
         from cli import admin_cmd
         return admin_cmd.run(args)
     if args.command == "git-source":

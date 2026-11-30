@@ -42,12 +42,12 @@ def client(app_ctx):
 
 @pytest.fixture
 def admin(app_ctx):
-    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 @pytest.fixture
 def agent(app_ctx):
-    return team_service.create_member("Agent", "agent@example.com", "agent")
+    return team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
 
 
 def _key(member):
@@ -311,22 +311,22 @@ def _deactivate(client, member_id):
 
 def test_low_last_admin_guard_ignores_admins_expiring_within_30_days(app_ctx, client, admin):
     soon = team_service.create_member("Soon", "soon@example.com", "human", is_compliance_admin=True,
-                                      expires_at=datetime.now(timezone.utc) + timedelta(days=10))
+                                      expires_at=datetime.now(timezone.utc) + timedelta(days=10), actor=team_service.OPERATOR)
     login(client, soon)
     resp = _deactivate(client, admin.id)
     assert b"last active compliance admin" in resp.data
     db.session.expire_all()
     assert db.session.get(TeamMember, admin.id).is_active
     with pytest.raises(team_service.LastAdminError):
-        team_service.deactivate_member(admin.id)
+        team_service.deactivate_member(admin.id, actor=team_service.OPERATOR)
 
     later = team_service.create_member("Later", "later@example.com", "human", is_compliance_admin=True,
-                                       expires_at=datetime.now(timezone.utc) + timedelta(days=40))
+                                       expires_at=datetime.now(timezone.utc) + timedelta(days=40), actor=team_service.OPERATOR)
     assert team_service.is_durable_admin(later) and not team_service.is_durable_admin(soon)
-    assert team_service.deactivate_member(soon.id) is not None
-    assert team_service.deactivate_member(admin.id) is not None
+    assert team_service.deactivate_member(soon.id, actor=team_service.OPERATOR) is not None
+    assert team_service.deactivate_member(admin.id, actor=team_service.OPERATOR) is not None
     with pytest.raises(team_service.LastAdminError):
-        team_service.deactivate_member(later.id)
+        team_service.deactivate_member(later.id, actor=team_service.OPERATOR)
 
 
 def test_low_guarded_requests_ignore_proxy_environment(monkeypatch):
@@ -359,7 +359,7 @@ def test_low_guarded_requests_ignore_proxy_environment(monkeypatch):
 
 
 def test_low_client_sessions_are_limited_per_member_whatever_the_ip(app_ctx):
-    reviewer = team_service.create_member("Reviewer", "r@example.com", "client")
+    reviewer = team_service.create_member("Reviewer", "r@example.com", "client", actor=team_service.OPERATOR)
     limit = app_ctx.config["AUTH_RATE_LIMIT_ATTEMPTS"]
     for i in range(limit):
         c = app_ctx.test_client()
@@ -370,7 +370,7 @@ def test_low_client_sessions_are_limited_per_member_whatever_the_ip(app_ctx):
     blocked = app_ctx.test_client().post("/admin/client-login", data={"api_key": reviewer.issued_api_key},
                                          environ_overrides={"REMOTE_ADDR": "203.0.113.200"})
     assert blocked.status_code == 429
-    other = team_service.create_member("Other", "o@example.com", "client")
+    other = team_service.create_member("Other", "o@example.com", "client", actor=team_service.OPERATOR)
     assert app_ctx.test_client().post("/admin/client-login", data={"api_key": other.issued_api_key},
                                       environ_overrides={"REMOTE_ADDR": "203.0.113.200"}).status_code == 302
 

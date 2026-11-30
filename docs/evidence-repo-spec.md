@@ -118,12 +118,13 @@ Each object is one requirement; `id` and `name` are required, every other key is
 | `applies_to` | `{job_roles, person_roles}` | Job role keys (empty or absent: every job role) and the person roles `human` / `member` |
 | `subject` | `once`, `per_system`, `per_device`, `policy_set` | One item per person; per system the person uses; per device; or one acknowledgement of every approved policy (`policy_slugs` restricts it) |
 | `systems_by_role` | `{job_role: [system short name]}` | The systems a job role uses, for `per_system`; a person's own `systems` list replaces it |
-| `renew` | `{every_days, on_policy_change_days}` | A submission is valid `every_days` from its submission date (absent: never lapses); a `policy_set` acknowledgement lapses `on_policy_change_days` (default 30) after a policy was added or changed since |
-| `due` | `{days_after_start, hours_after_end}` | An item is due that many days after the later of the person's start date and the item's creation; an offboarding item that many hours after the end date (default 24) |
+| `renew` | `{every_days (1-3660), on_policy_change_days (1-365)}` | A submission is valid `every_days` from its submission date (absent: never lapses); a `policy_set` acknowledgement lapses `on_policy_change_days` (default 30) after a policy was added or changed since |
+| `due` | `{days_after_start (0-365), hours_after_end (0-8760)}` | An item is due that many days after the later of the person's start date and the item's creation; an offboarding item that many hours after the end date (default 24) |
+| `max_devices` | integer 1 to 50 (default 10) | `per_device` only: the most devices one person may hold |
 | `approver` | `manager` (default), `admin` | Who reviews a submission: the person's manager or an admin, or an admin only |
 | `visibility` | `person_and_manager` (default), `admin_only` | An `admin_only` item is invisible to the person and the manager |
 | `test` | `{control_id_short, name, per_system}` | The `self_assessment` tests the item feeds: those of the control (with that `name` when given; for `per_system` the test of each system) |
-| `pass_rule` | `all_applicable_current` | A test passes while no applicable item is overdue and fails when one is not satisfied and past due |
+| `pass_rule` | `all_applicable_current` | A test passes only when every applicable item is current, fails when one is not satisfied and past due, and is pending otherwise |
 
 A submission approved by someone other than its submitter is `approved`; one whose submitter is the
 only person who could review it (the sole compliance admin, or the person's top manager) is

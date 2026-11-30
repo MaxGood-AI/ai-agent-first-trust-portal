@@ -418,11 +418,11 @@ def test_run_jobs_executes_queued_runs_and_reaps_stuck_ones(cli_db, pg_app, gov_
 def test_people_reconcile_creates_items_and_reports_counts(cli_db, pg_app):
     from tests.people_support import add_policy, add_tests, load_requirements
 
+    person = team_service.create_member("Pat Person", "pat@example.com", "member",
+                                        person={"job_role": "sales"}, actor=team_service.OPERATOR)  # before any requirement exists
     load_requirements()
     add_tests()
     add_policy()
-    person = team_service.create_member("Pat Person", "pat@example.com", "member",
-                                        person={"job_role": "sales"})
     db.session.commit()
     code, out = invoke(admin_cmd, ["people-reconcile"])
     assert code == 0
@@ -431,6 +431,17 @@ def test_people_reconcile_creates_items_and_reports_counts(cli_db, pg_app):
     assert again_code == 0 and again.startswith("Items created 0, closed 0, updated 0; ")
     db.session.expire_all()
     assert db.session.get(TeamMember, person.id).job_role == "sales"
+
+
+def test_people_revoke_member_keys_revokes_only_member_keys(cli_db, pg_app):
+    member = team_service.create_member("Pat Person", "pat@example.com", "member", actor=team_service.OPERATOR)
+    human = team_service.create_member("Hal Human", "hal@example.com", "human", actor=team_service.OPERATOR)
+    code, out = invoke(admin_cmd, ["people-revoke-member-keys"])
+    assert (code, out) == (0, "Revoked 1 member key(s).\n")
+    db.session.expire_all()
+    assert db.session.get(TeamMember, member.id).api_key_hash is None
+    assert db.session.get(TeamMember, human.id).api_key_hash
+    assert invoke(admin_cmd, ["people-revoke-member-keys"]) == (0, "Revoked 0 member key(s).\n")
 
 
 def test_admin_unknown_command_raises(cli_db, pg_app):

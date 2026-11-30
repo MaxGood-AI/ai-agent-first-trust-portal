@@ -113,7 +113,7 @@ def test_a_sole_admin_is_self_attested_and_flagged(world):
 
 
 def test_a_second_admin_reviews_an_admin(world):
-    second = team_service.create_member("Bo Admin", "bo@example.com", "human", is_compliance_admin=True)
+    second = team_service.create_member("Bo Admin", "bo@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     admin = world["admin"]
     submission = service.submit(admin, admin, obligation(admin, "nda"), accept(**pdf()))
     assert submission.review_status == "pending"
@@ -337,16 +337,16 @@ def test_person_field_validation(world):
     # the chain manager -> admin exists, so making admin a report of manager is a cycle
     with pytest.raises(service.PeopleError, match="own manager"):
         service.apply_person_fields(world["admin"], {"manager_id": world["manager"].id})
-    agent = team_service.create_member("Bot", "bot@example.com", "agent")
+    agent = team_service.create_member("Bot", "bot@example.com", "agent", actor=team_service.OPERATOR)
     with pytest.raises(service.PeopleError, match="only human and member"):
         service.apply_person_fields(agent, {"job_role": "x"})
 
 
 def test_create_member_rules(world):
     with pytest.raises(ValueError, match="cannot be a compliance admin"):
-        team_service.create_member("M", "m@example.com", "member", is_compliance_admin=True)
+        team_service.create_member("M", "m@example.com", "member", is_compliance_admin=True, actor=team_service.OPERATOR)
     with pytest.raises(service.PeopleError):
-        team_service.create_member("M", "m@example.com", "member", person={"job_role": "BAD"})
+        team_service.create_member("M", "m@example.com", "member", person={"job_role": "BAD"}, actor=team_service.OPERATOR)
     db.session.rollback()
     assert TeamMember.query.filter_by(email="m@example.com").count() == 0
 

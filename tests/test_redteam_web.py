@@ -40,12 +40,12 @@ def client(app_ctx):
 
 @pytest.fixture
 def admin(app_ctx):
-    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 @pytest.fixture
 def reviewer(app_ctx):
-    return team_service.create_member("Reviewer", "r@example.com", "client")
+    return team_service.create_member("Reviewer", "r@example.com", "client", actor=team_service.OPERATOR)
 
 
 @pytest.fixture
@@ -188,7 +188,7 @@ def test_valid_key_header_is_exempt_from_csrf(app_ctx, admin):
 
 def test_expired_key_header_is_not_exempt(app_ctx):
     expired = team_service.create_member("Old", "old@example.com", "human", is_compliance_admin=True,
-                                         expires_at=datetime(2020, 1, 1, tzinfo=timezone.utc))
+                                         expires_at=datetime(2020, 1, 1, tzinfo=timezone.utc), actor=team_service.OPERATOR)
     browser = raw_client(app_ctx)
     resp = browser.post("/admin/team", data={"name": "A", "email": "a@example.com", "role": "agent"},
                         headers={"X-API-Key": expired.issued_api_key})
@@ -435,7 +435,7 @@ def test_setup_form_reopens_when_every_admin_is_keyless(app_ctx, client, admin):
 # ----- keyless members in Admin > Team Members -----
 
 def test_keyless_member_is_flagged_and_can_be_reissued(client, admin):
-    agent = team_service.create_member("Revoked Agent", "agent@example.com", "agent")
+    agent = team_service.create_member("Revoked Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     agent.api_key_hash = None
     agent.key_rotation_required = True
     db.session.commit()

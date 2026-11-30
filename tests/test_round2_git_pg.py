@@ -90,7 +90,7 @@ def _texts(session_id):
 
 
 def test_concurrent_first_uploads_never_fail_or_duplicate(pg_app, monkeypatch):
-    agent = team_service.create_member("Agent A", "a@example.com", "agent")
+    agent = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR)
     engine = _autocommit(pg_app)
     rendezvous = Rendezvous(engine)
     real_parse = dl.parse_transcript
@@ -116,7 +116,7 @@ def test_concurrent_first_uploads_never_fail_or_duplicate(pg_app, monkeypatch):
 
 
 def test_concurrent_extensions_append_each_entry_once(pg_app, monkeypatch):
-    agent = team_service.create_member("Agent A", "a@example.com", "agent")
+    agent = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR)
     key = agent.issued_api_key
     base = "\n".join(_rec(i, f"t{i}") for i in range(3))
     client = pg_app.test_client()
@@ -155,8 +155,8 @@ def _audit_rows(table, record_id):
 
 
 def test_session_metadata_changes_only_by_an_admin_and_audited(pg_app):
-    agent = team_service.create_member("Agent A", "a@example.com", "agent")
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    agent = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     ids = {"agent": agent.id, "admin": admin.id}
     keys = {"agent": agent.issued_api_key, "admin": admin.issued_api_key}
     client = pg_app.test_client()
@@ -187,7 +187,7 @@ def test_session_metadata_changes_only_by_an_admin_and_audited(pg_app):
 
 
 def test_unstorable_transcript_values_answer_400_not_500(pg_app):
-    agent = team_service.create_member("Agent A", "a@example.com", "agent")
+    agent = team_service.create_member("Agent A", "a@example.com", "agent", actor=team_service.OPERATOR)
     pg_app.config["PROPAGATE_EXCEPTIONS"] = False
     pg_app.testing = False
     client = pg_app.test_client()
@@ -267,7 +267,7 @@ def test_no_connection_is_idle_in_transaction_while_the_provider_is_called(pg_ap
 
 
 def test_repository_change_resets_the_last_synced_commit_audited(pg_app):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     admin_id = admin.id
     source_id = service.create_source({"name": "gov", "role": "governance", "provider": "local",
                                        "repository": "/srv/gov"}, member_id=admin_id).id

@@ -1130,8 +1130,8 @@ RICH_TRANSCRIPT = "\n".join(json.dumps(record) for record in [
 
 
 def test_versions_created_extended_and_superseded_content_is_kept(app):
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
-    other = team_service.create_member("Other", "other@example.com", "agent")
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
+    other = team_service.create_member("Other", "other@example.com", "agent", actor=team_service.OPERATOR)
     import_decision_log(RICH_TRANSCRIPT, session_id="v-1", source_path="uploads/v-1.jsonl",
                         submitted_by=agent.id)
     db.session.commit()

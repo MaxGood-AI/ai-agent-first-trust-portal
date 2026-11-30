@@ -33,7 +33,7 @@ def app(monkeypatch):
 
 @pytest.fixture
 def admin(app):
-    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 @pytest.fixture
@@ -99,7 +99,7 @@ def test_pages_redirect_anonymous_browsers_to_login(app, path):
 
 @pytest.mark.parametrize("path", PAGES)
 def test_pages_redirect_non_admins(app, path):
-    member = team_service.create_member("User", "user@example.com", "human")
+    member = team_service.create_member("User", "user@example.com", "human", actor=team_service.OPERATOR)
     client = app.test_client()
     login(client, member)
     resp = client.get(path, headers=HTML)
@@ -111,7 +111,7 @@ def test_pages_redirect_non_admins(app, path):
 @pytest.mark.parametrize("path", POSTS)
 def test_posts_rejected_for_non_admins(app, path):
     make_source()
-    member = team_service.create_member("User", "user@example.com", "human")
+    member = team_service.create_member("User", "user@example.com", "human", actor=team_service.OPERATOR)
     client = app.test_client()
     login(client, member)
     resp = client.post(path, headers=HTML, data={"name": "x", "role": "governance", "provider": "local",
@@ -124,7 +124,7 @@ def test_posts_rejected_for_non_admins(app, path):
 
 
 def test_api_clients_without_admin_rights_get_403(app):
-    reviewer = team_service.create_member("Auditor", "auditor@example.com", "client")
+    reviewer = team_service.create_member("Auditor", "auditor@example.com", "client", actor=team_service.OPERATOR)
     resp = app.test_client().get("/admin/git-sources", headers={"X-API-Key": reviewer.issued_api_key})
     assert resp.status_code == 403
 

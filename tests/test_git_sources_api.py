@@ -35,7 +35,7 @@ def client(app):
 
 @pytest.fixture
 def admin(app):
-    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 @pytest.fixture
@@ -79,8 +79,8 @@ def test_routes_require_an_api_key(client, method, path):
 
 @pytest.mark.parametrize("method, path", ROUTES)
 def test_routes_reject_non_admin_members(app, client, method, path):
-    human = team_service.create_member("User", "user@example.com", "human")
-    reviewer = team_service.create_member("Auditor", "auditor@example.com", "client")
+    human = team_service.create_member("User", "user@example.com", "human", actor=team_service.OPERATOR)
+    reviewer = team_service.create_member("Auditor", "auditor@example.com", "client", actor=team_service.OPERATOR)
     resp = client.open(path, method=method, headers={"X-API-Key": human.issued_api_key}, json={})
     assert resp.status_code == 403
     assert resp.get_json() == {"error": "Admin access required"}

@@ -104,7 +104,7 @@ def _audit_rows(table, record_id=None):
 
 
 def test_logout_revocation_is_audited(pg_app):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     browser = pg_app.test_client()
     assert browser.post("/admin/login", data={"api_key": admin.issued_api_key}).status_code == 302
     copied = browser.get_cookie(pg_app.config["SESSION_COOKIE_NAME"]).value
@@ -117,7 +117,7 @@ def test_logout_revocation_is_audited(pg_app):
 
 
 def test_public_section_change_is_audited(pg_app):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     browser = pg_app.test_client()
     sections = ["overview", "controls", "risks"]
     resp = browser.put("/api/settings", headers={"X-API-Key": admin.issued_api_key},
@@ -182,7 +182,7 @@ def test_concurrent_deactivations_leave_a_usable_admin(migrated_pg_url):
 
 
 def test_crud_constraint_violations_are_client_errors(pg_app):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     headers = {"X-API-Key": admin.issued_api_key}
     browser = pg_app.test_client()
     assert browser.post("/api/tests", headers=headers,

@@ -28,13 +28,13 @@ def client(app_ctx):
 @pytest.fixture
 def admin_member(app_ctx):
     return team_service.create_member("Admin", "admin@example.com", "human",
-                                      is_compliance_admin=True)
+                                      is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 @pytest.fixture
 def client_member(app_ctx):
     return team_service.create_member("Client User", "client@acme.com", "client",
-                                      company="Acme Corp")
+                                      company="Acme Corp", actor=team_service.OPERATOR)
 
 
 @pytest.fixture
@@ -42,8 +42,7 @@ def expired_client(app_ctx):
     return team_service.create_member(
         "Expired Client", "expired@acme.com", "client",
         company="Acme Corp",
-        expires_at=datetime(2020, 1, 1, tzinfo=timezone.utc),
-    )
+        expires_at=datetime(2020, 1, 1, tzinfo=timezone.utc), actor=team_service.OPERATOR)
 
 
 # --- Client login page ---
@@ -119,8 +118,7 @@ def test_client_member_creation_with_company_and_expiry(app_ctx):
         member = team_service.create_member(
             "New Client", "new@corp.com", "client",
             company="Corp Inc.",
-            expires_at=future,
-        )
+            expires_at=future, actor=team_service.OPERATOR)
         assert member.role == "client"
         assert member.company == "Corp Inc."
         assert member.expires_at is not None
@@ -133,19 +131,16 @@ def test_is_expired_property(app_ctx):
     with app_ctx.app_context():
         past = team_service.create_member(
             "Past", "past@test.com", "client",
-            expires_at=datetime(2020, 1, 1, tzinfo=timezone.utc),
-        )
+            expires_at=datetime(2020, 1, 1, tzinfo=timezone.utc), actor=team_service.OPERATOR)
         assert past.is_expired
 
         future = team_service.create_member(
             "Future", "future@test.com", "client",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=30),
-        )
+            expires_at=datetime.now(timezone.utc) + timedelta(days=30), actor=team_service.OPERATOR)
         assert not future.is_expired
 
         no_expiry = team_service.create_member(
-            "NoExpiry", "none@test.com", "client",
-        )
+            "NoExpiry", "none@test.com", "client", actor=team_service.OPERATOR)
         assert not no_expiry.is_expired
 
 
@@ -265,7 +260,7 @@ def test_client_report_shows_confidential_label(client, admin_member):
 def test_deactivated_client_cannot_login(app_ctx, client, client_member):
     """Deactivated client key should be rejected at login."""
     with app_ctx.app_context():
-        team_service.deactivate_member(client_member.id)
+        team_service.deactivate_member(client_member.id, actor=team_service.OPERATOR)
 
     resp = client.post("/admin/client-login",
                        data={"api_key": client_member.issued_api_key})

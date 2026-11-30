@@ -44,8 +44,7 @@ def app_ctx(monkeypatch):
 @pytest.fixture
 def admin(app_ctx):
     return team_service.create_member(
-        "Admin", "admin@example.com", "human", is_compliance_admin=True
-    )
+        "Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 @pytest.fixture

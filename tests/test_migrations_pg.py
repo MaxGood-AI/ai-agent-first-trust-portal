@@ -31,7 +31,7 @@ def test_fresh_database_upgrades_to_head_without_starting_the_app(pg_url, monkey
 
     engine = create_engine(pg_url)
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "023"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "025"
         tables = set(inspect(conn).get_table_names())
         assert {"git_sources", "git_sync_runs", "auth_rate_limit", "audit_log"} <= tables
         columns = {c["name"]: c for c in inspect(conn).get_columns("team_members")}
@@ -115,7 +115,7 @@ def test_upgrade_from_015_revokes_every_existing_key(pg_url):
 
         # No admin holds a usable key: first-admin setup is open again.
         assert team_service.admin_exists() is False
-        member = team_service.regenerate_key(member_id)
+        member = team_service.regenerate_key(member_id, actor=team_service.OPERATOR)
         assert member.id == member_id and member.key_rotation_required is False
         assert team_service.admin_exists() is True
         new_key = member.issued_api_key

@@ -112,7 +112,7 @@ def _cli(migrated_pg_url, monkeypatch, *argv):
 # --------------------------------------------------------------------------
 
 def test_sync_records_and_imports_every_kind(pg_app, s3):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     versions = populate(s3)
     run = run_sync(admin.id)
     assert run.status == "success", run.details
@@ -174,7 +174,7 @@ def test_anomalies_are_listed_counted_and_never_recorded(pg_app, s3):
     assert run_sync().status == "partial"  # anomalies stay visible on every sync
     from tests.conftest import login
 
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     client = pg_app.test_client()
     login(client, admin)
     page = client.get("/admin/evidence-store")
@@ -270,7 +270,7 @@ def test_store_exports_extend_sessions_and_members_cannot_extend_them(pg_app, s3
     assert [v.status for v in versions] == ["superseded", "current"]
     assert versions[0].store_object_id == record(LOG_KEY).id
 
-    member = team_service.create_member("Agent", "agent@example.com", "agent")
+    member = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     extended = LONGER + (rec("user", "done.", "2026-03-16T13:00:00Z", "u9") + "\n").encode()
     response = pg_app.test_client().post("/api/decision-log/upload?session_id=sess-store", data=extended,
                                          headers={"X-API-Key": member.issued_api_key})
@@ -281,7 +281,7 @@ def test_store_exports_extend_sessions_and_members_cannot_extend_them(pg_app, s3
 def test_store_export_conflicting_with_api_entries_is_kept_for_review(pg_app, s3):
     from app.services.decision_log_verify import verify_decision_logs
 
-    member = team_service.create_member("Agent", "agent@example.com", "agent")
+    member = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     squatted = ("\n".join([GENUINE[0], rec("assistant", "squatted", "2026-03-16T12:06:00Z", "a9")]) + "\n").encode()
     response = pg_app.test_client().post("/api/decision-log/upload?session_id=sess-store", data=squatted,
                                          headers={"X-API-Key": member.issued_api_key})
@@ -333,8 +333,8 @@ def test_document_links_are_admin_only_and_audited(pg_app, s3):
     s3.put(REVIEW_KEY, REVIEW)
     run_sync()
     document = EvidenceDocument.query.one()
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     db.session.add(Control(id="c1", name="MFA", category="security"))
     db.session.add(TestRecord(id="t1", control_id="c1", name="MFA enforced"))
     db.session.commit()
@@ -370,7 +370,7 @@ def test_document_content_is_served_only_when_its_sha256_matches(pg_app, s3):
     s3.put(REVIEW_KEY, REVIEW)
     run_sync()
     document = EvidenceDocument.query.one()
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     client = pg_app.test_client()
     response = client.get(f"/api/evidence-documents/{document.id}/content", headers={"X-API-Key": agent.issued_api_key})
     assert response.status_code == 200 and response.data == REVIEW
@@ -479,8 +479,8 @@ def test_bounded_verify_slices_cover_everything(pg_app, s3):
 def test_verify_api_is_admin_only_and_bounded(pg_app, s3):
     populate(s3)
     run_sync()
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     client = pg_app.test_client()
     assert client.get("/api/evidence-store/verify", headers={"X-API-Key": agent.issued_api_key}).status_code == 403
     body = client.get("/api/evidence-store/verify?max_items=3", headers={"X-API-Key": admin.issued_api_key}).get_json()
@@ -492,8 +492,8 @@ def test_verify_api_is_admin_only_and_bounded(pg_app, s3):
 def test_erased_versions_are_listed_separately(pg_app, s3, migrated_pg_url, monkeypatch):
     populate(s3)
     run_sync()
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     review = record(REVIEW_KEY)
     s3.client.delete_object(Bucket=BUCKET, Key=REVIEW_KEY, VersionId=review.version_id,
                             BypassGovernanceRetention=True)
@@ -534,7 +534,7 @@ def test_decision_logs_against_the_store(pg_app, s3, migrated_pg_url, monkeypatc
     assert "against_repo: status=valid versions=0" in out
     assert "against_store: status=valid versions=1 objects=1 mismatches=0 missing=0" in out
     assert "evidence_store: status=valid" in out
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     api = pg_app.test_client().get("/api/decision-log/verify?against_repo=true&against_store=true",
                                    headers={"X-API-Key": admin.issued_api_key}).get_json()
     assert api["status"] == "valid" and api["decision_logs"]["against_store"]["versions_checked"] == 1
@@ -721,7 +721,7 @@ def test_against_store_reports_missing_objects_and_skips_erased_ones(pg_app, s3)
     missing = store_verify.verify_decision_logs_against_store(db.session, s3, max_sessions=10)
     assert missing["status"] == "broken" and missing["missing_count"] == 1
     assert missing["missing"][0]["issue"] == store_verify.MISSING
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     service.record_erasure(db.session.get(EvidenceStoreObject, log.id), "data-subject erasure request", admin.id)
     db.session.commit()
     erased = store_verify.verify_decision_logs_against_store(db.session, s3)
@@ -766,7 +766,7 @@ def test_one_active_run_single_runner_and_reaper(pg_app, s3):
 
 
 def test_sync_api_queues_and_polls(pg_app, s3):
-    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     client = pg_app.test_client()
     headers = {"X-API-Key": admin.issued_api_key}
     queued = client.post("/api/evidence-store/sync", headers=headers)

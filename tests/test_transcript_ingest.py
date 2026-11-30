@@ -42,7 +42,7 @@ def client(app):
 
 @pytest.fixture
 def member(app):
-    return team_service.create_member("Test Agent", "agent@example.com", "agent")
+    return team_service.create_member("Test Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
 
 
 def _auth_headers(member):
@@ -336,7 +336,7 @@ def test_detect_agent_type_by_record_format():
 # --- storing ------------------------------------------------------------------------
 
 def test_ingest_from_content_created_unchanged_replaced(app):
-    member = team_service.create_member("Agent", "agent@example.com", "agent")
+    member = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
 
     session = ingest_from_content(SAMPLE, "sess-1", submitted_by=member.id, exit_reason="clear",
                                   transcript_path="uploads/sess-1.jsonl")

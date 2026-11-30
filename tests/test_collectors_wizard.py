@@ -46,8 +46,7 @@ def client(app_ctx):
 @pytest.fixture
 def admin(app_ctx):
     return team_service.create_member(
-        "Admin", "admin@example.com", "human", is_compliance_admin=True
-    )
+        "Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 def _login_admin(client, admin):
@@ -163,7 +162,7 @@ def test_wizard_welcome_renders(client, admin):
 
 
 def test_wizard_welcome_forbidden_for_non_admin(client, app_ctx):
-    user = team_service.create_member("User", "u@example.com", "human")
+    user = team_service.create_member("User", "u@example.com", "human", actor=team_service.OPERATOR)
     login(client, user)
     resp = client.get("/admin/setup/collectors", follow_redirects=False)
     assert resp.status_code in (302, 403)
@@ -255,7 +254,7 @@ def test_configure_submit_ignores_unsafe_return_to(client, admin):
 
 
 def test_environment_endpoint_requires_admin(client, app_ctx):
-    user = team_service.create_member("User", "u@example.com", "human")
+    user = team_service.create_member("User", "u@example.com", "human", actor=team_service.OPERATOR)
     resp = client.get(
         "/api/collectors/environment",
         headers={"X-API-Key": user.issued_api_key},

@@ -42,7 +42,7 @@ def client(app_ctx):
 
 @pytest.fixture
 def admin(app_ctx):
-    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 def _key(member):
@@ -88,7 +88,7 @@ def consumed(monkeypatch):
 
 
 def test_every_login_attempt_consumes_the_budget_once(client, admin, consumed):
-    reviewer = team_service.create_member("Reviewer", "r@example.com", "client")
+    reviewer = team_service.create_member("Reviewer", "r@example.com", "client", actor=team_service.OPERATOR)
     assert client.post("/admin/login", data={"api_key": "wrong"}).status_code == 401
     assert client.post("/admin/login", data={"api_key": ""}).status_code == 200
     assert client.post("/admin/login", data={"api_key": admin.issued_api_key}).status_code == 302
@@ -216,7 +216,7 @@ def test_public_sections_are_stored_in_canonical_order_without_duplicates(client
 
 
 def test_only_admins_change_public_sections(client, portal_data):
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     assert _put_sections(client, agent, DEFAULT_SECTIONS + ["risks"]).status_code == 403
     assert client.get("/risks").status_code == 404
 
@@ -357,7 +357,7 @@ def test_last_admin_cannot_deactivate_themselves(app_ctx, client, admin):
 
 
 def test_other_admins_can_be_deactivated_but_not_the_last(client, admin):
-    other = team_service.create_member("Second", "second@example.com", "human", is_compliance_admin=True)
+    other = team_service.create_member("Second", "second@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     login(client, admin)
     _deactivate(client, other.id)
     assert not _fresh(other.id).is_active
@@ -367,10 +367,10 @@ def test_other_admins_can_be_deactivated_but_not_the_last(client, admin):
 
 
 def test_keyless_and_expired_admins_do_not_count(client, admin):
-    keyless = team_service.create_member("Keyless", "k@example.com", "human", is_compliance_admin=True)
+    keyless = team_service.create_member("Keyless", "k@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     keyless.api_key_hash = None
     team_service.create_member("Expired", "e@example.com", "human", is_compliance_admin=True,
-                               expires_at=datetime.now(timezone.utc) - timedelta(days=1))
+                               expires_at=datetime.now(timezone.utc) - timedelta(days=1), actor=team_service.OPERATOR)
     db.session.commit()
     login(client, admin)
     _deactivate(client, admin.id)
@@ -379,12 +379,12 @@ def test_keyless_and_expired_admins_do_not_count(client, admin):
 
 def test_service_refuses_to_deactivate_the_last_admin(app_ctx, admin):
     with pytest.raises(getattr(team_service, "LastAdminError", ValueError)):
-        team_service.deactivate_member(admin.id)
+        team_service.deactivate_member(admin.id, actor=team_service.OPERATOR)
     assert _fresh(admin.id).is_active
 
 
 def test_members_who_are_not_the_last_admin_can_be_deactivated(client, admin):
-    agent = team_service.create_member("Agent", "agent@example.com", "agent")
+    agent = team_service.create_member("Agent", "agent@example.com", "agent", actor=team_service.OPERATOR)
     login(client, admin)
     _deactivate(client, agent.id)
     assert not _fresh(agent.id).is_active
@@ -392,7 +392,7 @@ def test_members_who_are_not_the_last_admin_can_be_deactivated(client, admin):
 
 def test_expired_admin_does_not_keep_setup_closed(app_ctx, client):
     team_service.create_member("Expired", "e@example.com", "human", is_compliance_admin=True,
-                               expires_at=datetime.now(timezone.utc) - timedelta(days=1))
+                               expires_at=datetime.now(timezone.utc) - timedelta(days=1), actor=team_service.OPERATOR)
     app_ctx.config["BOOTSTRAP_TOKEN"] = "boot-token-expired"
     assert not team_service.admin_exists()
     assert client.get("/setup").status_code == 200

@@ -131,7 +131,7 @@ def test_repository_version_with_out_of_order_timestamps_imports(pg_app):
 def test_member_appends_are_still_held_to_the_back_dating_rule(pg_app):
     from app.services import team_service
 
-    member = team_service.create_member("Member", "m@example.com", "agent")
+    member = team_service.create_member("Member", "m@example.com", "agent", actor=team_service.OPERATOR)
     client = pg_app.test_client()
     headers = {"X-API-Key": member.issued_api_key}
     assert client.post("/api/decision-log/upload?session_id=api-only", data="\n".join(FIRST).encode(),
@@ -209,7 +209,7 @@ def test_dashboard_always_shows_the_witness_state(pg_app, monkeypatch):
     from tests.conftest import login
 
     monkeypatch.setenv("AUDIT_WITNESS_BUCKET", "witness")
-    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True)
+    admin = team_service.create_member("Admin", "a@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
     client = pg_app.test_client()
     login(client, admin)
     page = client.get("/admin/").get_data(as_text=True)

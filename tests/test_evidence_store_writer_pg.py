@@ -38,7 +38,7 @@ STORE_HOLDER = "evidence-store:layer2/scan-1.json"
 
 
 def _admin():
-    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True)
+    return team_service.create_member("Admin", "admin@example.com", "human", is_compliance_admin=True, actor=team_service.OPERATOR)
 
 
 def _settled(s3, key, rounds=3):
@@ -272,7 +272,7 @@ def test_the_guard_admits_only_the_documented_acknowledgements(pg_app, s3):
 # --------------------------------------------------------------------------
 
 def test_the_api_assigns_pentest_finding_ids(pg_app, s3):
-    member = team_service.create_member("Member", "member@example.com", "human")
+    member = team_service.create_member("Member", "member@example.com", "human", actor=team_service.OPERATOR)
     client, headers = pg_app.test_client(), {"X-API-Key": member.issued_api_key}
     squat = str(uuid.uuid4())
     refused = client.post("/api/pentest-findings", json={"id": squat, "layer": 2, "source_file": "layer2/decoy.json",

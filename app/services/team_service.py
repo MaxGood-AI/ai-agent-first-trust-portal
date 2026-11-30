@@ -16,11 +16,15 @@ bootstrap, deactivation) take the transaction-scoped PostgreSQL advisory lock
 together remove every usable admin or create two first admins.
 """
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.models import db, TeamMember
-from app.models.team_member import ROLES, generate_api_key, hash_api_key
+from app.models.team_member import PERSON_ROLES, ROLES, generate_api_key, hash_api_key
+from app.services import people_permissions
+
+logger = logging.getLogger(__name__)
 
 # pg_advisory_xact_lock key serialising changes to admin membership.
 ADMIN_LOCK_KEY = 815000100
@@ -32,16 +36,67 @@ class LastAdminError(ValueError):
     """The change would leave the portal without a usable compliance admin."""
 
 
+class AccountPermissionError(PermissionError):
+    """The acting member may not make this change to a team account (HTTP 403)."""
+
+
+class _Operator:
+    """The caller is an operator path (the CLI, first-admin bootstrap): not a team member."""
+
+    def __repr__(self):
+        return "OPERATOR"
+
+
+# Pass as ``actor`` for changes made by the operator paths that hold the database credentials
+# (``python -m cli create-admin`` / ``regenerate-key`` and the one-time ``/setup`` bootstrap).
+# Every route passes the authenticated member instead.
+OPERATOR = _Operator()
+
+
+def authorize_account_change(actor, *, role=None, target=None, grants_admin=False, rekey=False):
+    """Refuse (``AccountPermissionError``) a change ``actor`` may not make to a team account.
+
+    The rule for every route that creates, deactivates, re-keys or edits a ``human`` or
+    ``member`` account (``role``, or ``target.role``): only a HUMAN compliance admin
+    (``people_permissions.is_admin``). An agent admin manages only ``agent`` and ``client``
+    accounts. Nobody sets the compliance-admin flag through a route (``grants_admin``): admins
+    are made with ``python -m cli create-admin`` (the operator path). A key is never re-issued
+    to another human compliance admin, nor to the actor's own manager, through a route
+    (``rekey``): the holder of that key could review the actor's own items; the operator
+    re-keys them with ``python -m cli regenerate-key``. ``actor`` is ``OPERATOR`` for the
+    operator paths, which are not restricted.
+    """
+    if actor is OPERATOR:
+        return
+    if actor is None or not is_usable_admin(actor):
+        raise AccountPermissionError("Compliance admin access required")
+    role = role or (target.role if target is not None else None)
+    if grants_admin:
+        raise AccountPermissionError(
+            "The compliance-admin flag is set only with `python -m cli create-admin`, never through a route")
+    if role in PERSON_ROLES and not people_permissions.is_admin(actor):
+        raise AccountPermissionError("Only a human compliance admin manages a human or member account")
+    if rekey and target is not None and target.id != actor.id and (
+            (target.is_compliance_admin and target.role in PERSON_ROLES) or target.id == actor.manager_id):
+        raise AccountPermissionError(
+            "A human compliance admin's key, or the key of your own manager, is re-issued only with "
+            "`python -m cli regenerate-key`: its holder could approve your items")
+
+
 def create_member(name, email, role, is_compliance_admin=False, company=None, expires_at=None,
-                  person=None):
+                  person=None, *, actor):
     """Create a new team member and issue its API key (returned once).
 
     ``person`` (a dict) sets the per-person fields (``job_role``, ``manager_id``, ``start_date``,
     ``end_date``, ``systems``); a ``member`` is never a compliance admin. Raises ValueError
     (``PeopleError`` for an invalid person field) and creates nothing on invalid input.
+    ``actor`` is the member making the change (``AccountPermissionError`` when not permitted,
+    see :func:`authorize_account_change`) and has no default: the CLI and the first-admin
+    bootstrap pass ``OPERATOR`` explicitly, a missing or None actor is refused. A new person gets their items at once (``reconcile`` for that person).
     """
     if role not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
+    authorize_account_change(actor, role=role, grants_admin=bool(is_compliance_admin))
     if role == "member" and is_compliance_admin:
         raise ValueError("a member cannot be a compliance admin")
     api_key = generate_api_key()
@@ -50,11 +105,11 @@ def create_member(name, email, role, is_compliance_admin=False, company=None, ex
         name=name,
         email=email,
         role=role,
-        api_key_hash=hash_api_key(api_key),
         is_compliance_admin=is_compliance_admin,
         company=company,
         expires_at=expires_at,
     )
+    member.set_key_digest(hash_api_key(api_key))
     if person:
         from app.services import people_service
 
@@ -62,14 +117,43 @@ def create_member(name, email, role, is_compliance_admin=False, company=None, ex
     db.session.add(member)
     db.session.commit()
     member.issued_api_key = api_key
+    _reconcile_person(member)
     return member
 
 
+def _reconcile_person(member):
+    """Create or close ``member``'s items now (a person changed). A failure is logged: the daily
+    reconcile catches up, and the rollup counts a person without items as outstanding meanwhile."""
+    if not member.is_person:
+        return
+    from app.models import PersonRequirement
+    from app.services import people_service
+
+    try:
+        if PersonRequirement.query.filter_by(active=True).first() is None:
+            return  # no requirement to create items from
+        people_service.reconcile(person=member)
+        db.session.commit()
+    except Exception:  # noqa: BLE001 - the account change stands; reconcile is repeatable
+        db.session.rollback()
+        logger.exception("reconcile after a change to a person failed")
+
+
 def find_by_api_key(api_key):
-    """Return the active member holding ``api_key``, or None."""
+    """Return the active member holding ``api_key``, or None.
+
+    A ``member`` is found only by ``member_key_hash`` and every other role only by ``api_key_hash``,
+    so a digest in the wrong column authenticates nobody.
+    """
     if not api_key:
         return None
-    return TeamMember.query.filter_by(api_key_hash=hash_api_key(api_key), is_active=True).first()
+    digest = hash_api_key(api_key)
+    found = TeamMember.query.filter(TeamMember.api_key_hash == digest, TeamMember.role != "member",
+                                    TeamMember.is_active.is_(True)).first()
+    if found is not None:
+        return found
+    return TeamMember.query.filter(TeamMember.member_key_hash == digest, TeamMember.role == "member",
+                                   TeamMember.is_active.is_(True)).first()
 
 
 def list_members(include_inactive=False):
@@ -125,18 +209,28 @@ def admin_exists():
     return bool(usable_admins())
 
 
-def deactivate_member(member_id):
+def deactivate_member(member_id, *, actor):
     """Deactivate a team member; None when there is no such member.
+
+    ``actor`` as in :func:`create_member` (a person account is deactivated by a human compliance
+    admin only). A person with no ``end_date`` gets today's date, and their items (the
+    offboarding items included) are created at once.
 
     Raises ``LastAdminError`` (nothing changed) when the member is a usable
     admin and no other durable admin (no expiry, or an expiry more than 30 days
     away) would remain.
     """
+    authorize_account_change(actor)  # a missing or None actor is refused before anything is read
     lock_admin_membership()
     member = db.session.get(TeamMember, member_id, populate_existing=True)
     if not member:
         db.session.rollback()
         return None
+    try:
+        authorize_account_change(actor, target=member)
+    except AccountPermissionError:
+        db.session.rollback()
+        raise
     if is_usable_admin(member) and not any(
             other.id != member.id and is_durable_admin(other) for other in usable_admins()):
         message = (f"{member.name} cannot be deactivated: the portal keeps its last active compliance "
@@ -145,21 +239,48 @@ def deactivate_member(member_id):
         db.session.rollback()
         raise LastAdminError(message)
     member.is_active = False
+    if member.is_person and member.end_date is None:
+        member.end_date = datetime.now(timezone.utc).date()
     db.session.commit()
+    _reconcile_person(member)
     return member
 
 
-def regenerate_key(member_id):
-    """Issue a new API key for a team member (returned once); the old key stops working."""
+def regenerate_key(member_id, *, actor):
+    """Issue a new API key for a team member (returned once); the old key stops working.
+
+    ``actor`` as in :func:`create_member`; a route never re-keys another human compliance admin
+    or the actor's own manager (``AccountPermissionError``).
+    """
+    authorize_account_change(actor)
     member = db.session.get(TeamMember, member_id)
     if not member:
         return None
+    authorize_account_change(actor, target=member, rekey=True)
     api_key = generate_api_key()
-    member.api_key_hash = hash_api_key(api_key)
+    member.set_key_digest(hash_api_key(api_key))
     member.key_rotation_required = False
     db.session.commit()
     member.issued_api_key = api_key
     return member
+
+
+def revoke_member_keys() -> int:
+    """Revoke the API key of every ``member`` account and end their sessions; returns how many.
+
+    Each is re-keyed by an admin afterwards. Member digests live in ``member_key_hash``, which no
+    release before 023 reads, so a rolled-back image authenticates no member key even without
+    this command; it remains the way to end every member's access at once
+    (``python -m cli people-revoke-member-keys``).
+    """
+    members = TeamMember.query.filter_by(role="member").filter(db.or_(
+        TeamMember.api_key_hash.isnot(None), TeamMember.member_key_hash.isnot(None))).all()
+    for member in members:
+        member.api_key_hash = member.member_key_hash = None
+        member.key_rotation_required = True
+        member.session_epoch = (member.session_epoch or 0) + 1
+    db.session.commit()
+    return len(members)
 
 
 def find_member(identifier):

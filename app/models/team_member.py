@@ -1,8 +1,12 @@
 """Team member model — tracks humans, self-service members, AI agents and client reviewers with API key access.
 
-API keys are never stored: ``api_key_hash`` holds the SHA-256 hex digest of the
-key. A key is shown exactly once, when it is issued (``issued_api_key`` is a
-transient attribute set by ``team_service`` on the returned object).
+API keys are never stored: the SHA-256 hex digest of a key lives in ``api_key_hash``
+(roles ``human``, ``agent``, ``client``) or in ``member_key_hash`` (role ``member`` only);
+``key_digest`` names the column that holds the digest for the member's role. A check
+constraint keeps ``api_key_hash`` NULL for a ``member`` (and ``member_key_hash`` NULL for every
+other role), so a release that knows only ``api_key_hash`` can authenticate no member key.
+A key is shown exactly once, when it is issued (``issued_api_key`` is a transient attribute
+set by ``team_service`` on the returned object).
 """
 
 import hashlib
@@ -37,6 +41,9 @@ class TeamMember(db.Model):
     role = db.Column(db.String(20), nullable=False, comment="human, agent, client or member")
     api_key_hash = db.Column(db.String(64), unique=True, nullable=True, index=True,
                              comment="SHA-256 hex digest of the API key; NULL = no usable key")
+    member_key_hash = db.Column(db.String(64), unique=True, nullable=True, index=True,
+                                comment="SHA-256 hex digest of a member's API key (role member only); "
+                                        "api_key_hash stays NULL for a member")
     session_epoch = db.Column(db.Integer, nullable=False, default=0, server_default="0",
                               comment="Incremented on logout; sessions of an earlier epoch are invalid")
     key_rotation_required = db.Column(db.Boolean, default=False, nullable=False,
@@ -55,17 +62,35 @@ class TeamMember(db.Model):
     end_date = db.Column(db.Date, comment="Last day of the person's engagement")
     systems = db.Column(db.JSON, comment="Systems (short names) the person uses; NULL = the job role's default list")
 
+    __table_args__ = (
+        db.CheckConstraint(
+            "(role = 'member' AND api_key_hash IS NULL) OR (role <> 'member' AND member_key_hash IS NULL)",
+            name="ck_team_members_key_column"),
+    )
+
     # Set only on the object returned when a key is issued; never persisted.
     issued_api_key = None
 
     @property
+    def key_digest(self):
+        """The SHA-256 digest of the current key: ``member_key_hash`` for a member, else ``api_key_hash``."""
+        return self.member_key_hash if self.role == "member" else self.api_key_hash
+
+    def set_key_digest(self, digest) -> None:
+        """Store ``digest`` (None revokes the key) in the column that holds this role's key digest."""
+        if self.role == "member":
+            self.api_key_hash, self.member_key_hash = None, digest
+        else:
+            self.api_key_hash, self.member_key_hash = digest, None
+
+    @property
     def has_usable_key(self) -> bool:
-        return bool(self.api_key_hash)
+        return bool(self.key_digest)
 
     @property
     def key_fingerprint(self) -> str:
         """Short, non-secret identifier of the current key (invalidates sessions on rotation)."""
-        return (self.api_key_hash or "")[:16]
+        return (self.key_digest or "")[:16]
 
     @property
     def is_person(self) -> bool:
