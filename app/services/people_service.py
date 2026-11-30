@@ -37,6 +37,8 @@ import re
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 
+from sqlalchemy.orm import defer
+
 from app.models import (db, Policy, PersonObligation, PersonRequirement, PersonSubmission, TeamMember)
 from app.models.team_member import PERSON_ROLES
 from app.security import is_http_url
@@ -342,7 +344,9 @@ def evaluate(obligation, requirement, member, now=None, current_policies=None) -
     ``pending_submission_id`` and ``self_attested``. A ``waived`` obligation keeps its status.
     """
     now = now or now_utc()
-    submissions = sorted(obligation.submissions.all(), key=lambda s: as_utc(s.submitted_at))
+    # The freshness rule needs no file bytes: they stay in the database.
+    submissions = sorted(obligation.submissions.options(defer(PersonSubmission.file_data)).all(),
+                         key=lambda s: as_utc(s.submitted_at))
     approved = [s for s in submissions if s.is_approved]
     latest_approved = approved[-1] if approved else None
     until = None

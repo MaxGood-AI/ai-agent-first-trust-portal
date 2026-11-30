@@ -34,7 +34,8 @@ Rules that hold for every cell:
 from dataclasses import dataclass
 
 # Audit-log rows of these tables hold personal data and reach a human compliance admin only.
-RESTRICTED_AUDIT_TABLES = ("person_requirements", "person_obligations", "person_submissions")
+RESTRICTED_AUDIT_TABLES = ("person_requirements", "person_obligations", "person_submissions",
+                           "people_reminder_episodes", "people_reminder_sends")
 # The personal columns of team_members rows, left out of audit-log rows for everyone but those admins.
 PERSON_AUDIT_COLUMNS = ("manager_id", "job_role", "start_date", "end_date", "systems")
 

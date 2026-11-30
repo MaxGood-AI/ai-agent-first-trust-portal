@@ -29,7 +29,7 @@ def test_migration_022_adds_nullable_columns_and_keeps_the_row(pg_url):
         row = conn.execute(text(
             "SELECT company_brand_name, heading_font, text_font FROM portal_settings")).one()
         assert tuple(row) == ("Kept", None, None)
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "026"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "027"
     engine.dispose()
 
 

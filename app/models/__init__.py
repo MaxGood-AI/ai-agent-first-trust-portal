@@ -18,6 +18,7 @@ from app.models.team_member import TeamMember
 from app.models.person_requirement import PersonRequirement
 from app.models.person_obligation import PersonObligation
 from app.models.person_submission import PersonSubmission
+from app.models.people_reminder import PeopleReminderEpisode, PeopleReminderSend
 from app.models.audit_log import AuditLog
 from app.models.portal_settings import PortalSettings
 from app.models.collector_config import CollectorConfig
@@ -41,4 +42,5 @@ __all__ = [
     "EvidenceStoreObject", "EvidenceStoreSyncRun", "EvidenceStoreRetentionFloor", "EvidenceDocument",
     "EvidenceDocumentLink",
     "PersonRequirement", "PersonObligation", "PersonSubmission",
+    "PeopleReminderEpisode", "PeopleReminderSend",
 ]

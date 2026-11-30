@@ -35,7 +35,8 @@ The leader:
   unique index allows at most one queued/running run per target, and
   enqueueing returns the active run instead of creating a second one;
 - runs the registered periodic tasks (see below), which include the daily
-  per-person reconcile (``people_reconcile``) and the reaper
+  per-person reconcile (``people_reconcile``), the hourly
+  compliance reminders (``people_reminders``) and the reaper
   of interrupted runs and the pruning of old rate-limit rows.
 
 The evidence store has no cron schedule: while ``EVIDENCE_STORE_BUCKET`` is
@@ -1334,11 +1335,12 @@ def start_background(app) -> SchedulerService:
     global _service
     with _service_guard:
         if _service is None:
-            from app.services import audit_witness, evidence_store, people_service
+            from app.services import audit_witness, evidence_store, people_reminders, people_service
 
             audit_witness.register()
             evidence_store.register()
             people_service.register()
+            people_reminders.register()
             _service = SchedulerService(app)
             _service.start()
         return _service

@@ -70,6 +70,9 @@ git working tree is refused. Nothing a command prints (stdout) or logs
     Recompute every person's compliance items from the roster and the requirements
     and roll the tests up (``app.services.people_service.reconcile``); writes only
     real differences. Run it from a scheduler to keep the tests' results current.
+``python -m cli people-remind [--dry-run]``
+    Run the escalating compliance reminders now (``app.services.people_reminders``): the same run the
+    scheduler leader makes hourly. ``--dry-run`` prints who would get what and writes and sends nothing.
 ``python -m cli people-revoke-member-keys``
     Revoke the API key of every ``member`` account (a person is re-keyed afterwards with
     ``POST /api/people/<id>/api-key``). Member key digests live in ``team_members.member_key_hash``,
@@ -152,6 +155,8 @@ def add_parsers(subparsers) -> None:
     arm.add_argument("--note", default=None, help="Why the witness is armed (at most 500 characters)")
     subparsers.add_parser("audit-publish-head", help="Publish the audit chain head to the witness bucket now")
     subparsers.add_parser("people-reconcile", help="Recompute per-person compliance items and roll the tests up")
+    remind = subparsers.add_parser("people-remind", help="Run the escalating compliance reminders now")
+    remind.add_argument("--dry-run", action="store_true", help="Report who would get what; send and record nothing")
     subparsers.add_parser("people-revoke-member-keys",
                           help="Revoke every member account's API key")
     subparsers.add_parser("run-jobs", help="Execute queued collector runs, git syncs and evidence-store syncs now")
@@ -630,6 +635,13 @@ def run(args, out=sys.stdout) -> int:
             out.write(f"Items created {counts['created']}, closed {counts['closed']}, updated {counts['updated']}; "
                       f"tests fed {rolled.get('tests', 0)}, written {rolled.get('written', 0)}.\n")
             return 0
+
+        if args.command == "people-remind":
+            from app.services import people_reminders
+
+            report = people_reminders.run(dry_run=args.dry_run)
+            out.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
+            return 0 if report["status"] == "ok" else 1
 
         if args.command == "people-revoke-member-keys":
             from app.services import team_service

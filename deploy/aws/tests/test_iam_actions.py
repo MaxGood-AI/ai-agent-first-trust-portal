@@ -76,6 +76,8 @@ OPERATION_ACTIONS = {
     # transitions an object; GetBucketLifecycleConfiguration is authorized by s3:GetLifecycleConfiguration.
     ("s3", "get_bucket_policy"): "s3:GetBucketPolicy",
     ("s3", "get_bucket_lifecycle_configuration"): "s3:GetLifecycleConfiguration",
+    # Reminder email (app/services/people_reminders.py): sesv2 SendEmail is authorized by ses:SendEmail.
+    ("sesv2", "send_email"): "ses:SendEmail",
 }
 
 # API names that are not IAM actions; the real action is in OPERATION_ACTIONS.
@@ -321,6 +323,35 @@ class EvidenceStoreGrantsMatchCodeTests(unittest.TestCase):
                           ("s3", "get_object_lock_configuration"), ("s3", "download_file")})
         with self.assertRaises(AssertionError):
             to_actions(s3_operations_in([source]))  # download_file is not mapped: a new call fails the test
+
+
+REMINDER_SOURCE = REPO / "app" / "services" / "people_reminders.py"
+
+
+class ReminderEmailGrantTests(unittest.TestCase):
+    """The runtime role may send reminder email, from one SES identity, and nothing else of SES."""
+
+    def test_reminder_code_calls_exactly_the_granted_ses_operation(self):
+        called = called_operations([REMINDER_SOURCE])
+        self.assertEqual(called, {("sesv2", "send_email")})
+        self.assertEqual(to_actions(called), {"ses:SendEmail"})
+
+    def test_the_grant_is_one_action_for_one_sender_address_and_off_by_default(self):
+        self.assertIn("HasSesFrom: !Not [!Equals [!Ref SesFromAddress, '']]", TEMPLATE)
+        self.assertRegex(TEMPLATE, r"SesFromAddress:\n    Type: String\n    Default: ''")
+        self.assertIn("- HasSesFrom\n", TEMPLATE)
+        self.assertIn("Action: 'ses:SendEmail', Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:"
+                      "${AWS::AccountId}:identity/*', Condition: {StringEquals: {'ses:FromAddress': "
+                      "!Ref SesFromAddress}}}", TEMPLATE)
+        self.assertEqual(TEMPLATE.count("ses:SendEmail"), 1)
+        self.assertNotIn("SesIdentity", TEMPLATE)  # one parameter turns the grant on
+
+    def test_the_grant_leaves_every_existing_resource_description_as_released(self):
+        """The ten resource descriptions that name the template keep their text, so no resource is modified."""
+        tail = " (deploy/aws/trust-portal.yaml, stack ${AWS::StackName})."
+        self.assertEqual(TEMPLATE.count(tail), 10)
+        self.assertIn("Description: !Sub Trust portal runtime secret, read by the runtime role" + tail, TEMPLATE)
+        self.assertIn("never rewritten by CloudFormation", TEMPLATE)
 
 
 class ActionNameTests(unittest.TestCase):

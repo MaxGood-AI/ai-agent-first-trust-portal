@@ -433,6 +433,27 @@ def test_people_reconcile_creates_items_and_reports_counts(cli_db, pg_app):
     assert db.session.get(TeamMember, person.id).job_role == "sales"
 
 
+def test_people_remind_dry_run_reports_and_sends_nothing(cli_db, pg_app):
+    from tests.people_support import add_policy, add_tests, load_requirements
+
+    team_service.create_member("Pat Person", "pat@example.com", "member", person={"job_role": "sales"},
+                               actor=team_service.OPERATOR)
+    load_requirements()
+    add_tests()
+    add_policy()
+    db.session.commit()
+    invoke(admin_cmd, ["people-reconcile"])
+    code, out = invoke(admin_cmd, ["people-remind", "--dry-run"])
+    assert code == 0
+    report = json.loads(out)
+    assert report["dry_run"] is True and report["channels"]["email"].startswith("off: ")
+    assert db.session.execute(text("SELECT count(*) FROM people_reminder_episodes")).scalar() == 0
+    code, out = invoke(admin_cmd, ["people-remind"])
+    live = json.loads(out)
+    assert code == 0 and live["status"] == "ok" and live["dry_run"] is False
+    assert live["episodes"] == {"started": 0, "ended": 0}  # the items fall due today: a day of grace first
+
+
 def test_people_revoke_member_keys_revokes_only_member_keys(cli_db, pg_app):
     member = team_service.create_member("Pat Person", "pat@example.com", "member", actor=team_service.OPERATOR)
     human = team_service.create_member("Hal Human", "hal@example.com", "human", actor=team_service.OPERATOR)

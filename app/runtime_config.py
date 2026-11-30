@@ -53,6 +53,9 @@ SECRET_CAPABLE_KEYS = (
     "CLOUDWATCH_LOG_GROUP",
     "AUDIT_WITNESS_BUCKET",
     "EVIDENCE_STORE_BUCKET",
+    "PEOPLE_REMINDER_EMAIL_FROM",
+    "PEOPLE_REMINDER_DISCORD_WEBHOOK_URL",
+    "PORTAL_BASE_URL",
 )
 
 # Owner (migration) credentials are accepted only from the process environment

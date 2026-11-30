@@ -9,35 +9,35 @@ Parameters:
   OrgPrefix:
     Type: String
     AllowedPattern: '^[a-z][a-z0-9]{1,7}$'
-    Description: Organisation prefix of every name (2-8 lowercase characters), e.g. acme.
+    Description: Name prefix (2-8 lowercase characters).
   AppName:
     Type: String
     Default: trust-portal
     AllowedPattern: '^[a-z][a-z0-9-]{0,10}[a-z0-9]$'
-    Description: Application segment of every resource name (2-12 characters).
+    Description: Application name segment (2-12 characters).
   EnvironmentName:
     Type: String
     Default: prod
     AllowedPattern: '^[a-z][a-z0-9]{1,4}$'
-    Description: Environment segment of every name (2-5 characters).
+    Description: Environment name segment (2-5 characters).
   DomainName:
     Type: String
     Default: ''
-    Description: Custom domain, e.g. trust.example.com; empty uses the Lightsail URL.
+    Description: Custom domain; empty uses the Lightsail URL.
   AttachCustomDomain:
     Type: String
     Default: 'false'
     AllowedValues: ['false', 'true']
-    Description: Set to true once the certificate status is ISSUED.
+    Description: True once the certificate is ISSUED.
   HostedZoneId:
     Type: String
     Default: ''
-    Description: Route 53 zone of DomainName; set to create its CNAME.
+    Description: Route 53 zone of DomainName (creates its CNAME).
   ImageSource:
     Type: String
     Default: ecr
     AllowedValues: [ecr, public]
-    Description: 'ecr = private ECR repository; public = public image URIs.'
+    Description: ecr or public image URIs.
   ContainerPower:
     Type: String
     Default: small
@@ -67,16 +67,16 @@ Parameters:
     Type: String
     Default: dbmasteruser
     AllowedPattern: '^[a-z][a-z0-9_]{0,62}$'
-    Description: Lightsail master user; the portal runs migrations as this owner role.
+    Description: Lightsail master user (owner role).
   DatabaseAppUsername:
     Type: String
     Default: portal_app
     AllowedPattern: '^[a-z][a-z0-9_]{0,62}$'
-    Description: Least-privilege role the portal creates and serves requests as.
+    Description: Least-privilege role the portal serves as.
   DatabaseBackupWindow:
     Type: String
     Default: '05:00-05:30'
-    Description: Daily UTC window for the automatic point-in-time backups.
+    Description: Daily UTC backup window.
   DatabaseMaintenanceWindow:
     Type: String
     Default: 'sun:08:00-sun:08:30'
@@ -84,7 +84,7 @@ Parameters:
   SnapshotScheduleExpression:
     Type: String
     Default: 'cron(15 6 * * ? *)'
-    Description: EventBridge Scheduler expression (UTC) for the daily database snapshot.
+    Description: EventBridge expression (UTC) of the daily snapshot.
   SnapshotRetentionDays:
     Type: Number
     Default: 35
@@ -93,7 +93,7 @@ Parameters:
     Type: Number
     Default: 7
     MinValue: 1
-    Description: Newest available snapshots kept whatever their age.
+    Description: Newest snapshots always kept.
   LogRetentionDays:
     Type: Number
     Default: 30
@@ -103,55 +103,60 @@ Parameters:
     Default: 7
     MinValue: 1
     MaxValue: 100
-    Description: Object Lock compliance-mode retention of every object in the archive bucket.
+    Description: Compliance retention of archive objects.
   EvidenceRetentionYears:
     Type: Number
     Default: 7
     MinValue: 1
     MaxValue: 100
-    Description: Object Lock governance-mode retention of every object in the evidence store bucket.
+    Description: Governance retention of evidence store objects.
   EvidenceErasurePrincipalArn:
     Type: String
     Default: ''
     AllowedPattern: '^(arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/[\w+=,.@/-]+)?$'
-    Description: IAM role or user exempt from the evidence store's delete and lock denials; set only for a documented erasure, then cleared.
+    Description: Principal exempt from the evidence store denials, for a documented erasure only.
   EvidenceErasureObjectKey:
     Type: String
     Default: ''
     AllowedPattern: '^[^*?$]*$'
-    Description: The one object key the erasure principal may erase; empty, none.
+    Description: The one object the erasure principal may erase.
   EvidenceWriterPrincipalArns:
     Type: CommaDelimitedList
     Default: ''
     AllowedPattern: '^(arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/[\w+=,.@/-]+)?$'
-    Description: IAM roles and users that may assume the evidence writer role; empty, none.
+    Description: Principals that may assume the evidence writer role.
   GovernanceRepository:
     Type: String
     Default: ''
-    Description: CodeCommit repository of policies and governance documents.
+    Description: CodeCommit repository of policies.
   EvidenceRepository:
     Type: String
     Default: ''
-    Description: CodeCommit repository the portal syncs evidence from.
+    Description: CodeCommit repository of evidence.
   CollectorRepositoryPattern:
     Type: String
     Default: '*'
     AllowedPattern: '^[\w.*-]+$'
-    Description: Repositories (name or wildcard) whose commits the git collector reads.
+    Description: Repositories (wildcard allowed) the git collector reads.
   CodeCommitKmsKeyArn:
     Type: String
     Default: ''
-    Description: Customer managed KMS key of the repositories; empty for aws/codecommit.
+    Description: KMS key of the repositories; empty for aws/codecommit.
   AccessKeySerial:
     Type: Number
     Default: 1
     MinValue: 1
-    Description: Increment to rotate the portal's access key, then redeploy.
+    Description: Increment to rotate the access key.
   CollectorAssumableRoleArns:
     Type: CommaDelimitedList
     Default: ''
     AllowedPattern: '^(arn:aws[a-z-]*:iam::[0-9]{12}:role/[\w+=,.@/-]+)?$'
-    Description: Roles task_role_assume collectors may assume; empty grants none.
+    Description: Roles collectors may assume.
+  SesFromAddress:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([\w.+-]+@[\w.-]+)?$'
+    Description: Reminder email sender; empty, no SES grant.
 Rules:
   AppUserIsNotOwner:
     Assertions:
@@ -175,6 +180,7 @@ Conditions:
   HasAssumableRoles: !Not [!Equals [!Join ['', !Ref CollectorAssumableRoleArns], '']]
   HasErasurePrincipal: !Not [!Equals [!Ref EvidenceErasurePrincipalArn, '']]
   HasErasureKey: !Not [!Equals [!Ref EvidenceErasureObjectKey, '']]
+  HasSesFrom: !Not [!Equals [!Ref SesFromAddress, '']]
   HasWriterPrincipals: !Not [!Equals [!Join ['', !Ref EvidenceWriterPrincipalArns], '']]
 
 Resources:
@@ -446,6 +452,10 @@ Resources:
               - !If
                 - HasAssumableRoles
                 - {Sid: AssumeCollectorRoles, Effect: Allow, Action: 'sts:AssumeRole', Resource: !Ref CollectorAssumableRoleArns}
+                - !Ref 'AWS::NoValue'
+              - !If
+                - HasSesFrom
+                - {Sid: SendReminderEmail, Effect: Allow, Action: 'ses:SendEmail', Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/*', Condition: {StringEquals: {'ses:FromAddress': !Ref SesFromAddress}}}
                 - !Ref 'AWS::NoValue'
               - Sid: PublishChainHeads
                 Effect: Allow

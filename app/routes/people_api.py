@@ -1079,6 +1079,51 @@ def reconcile_people():
     return jsonify(counts)
 
 
+@people_api_bp.route("/people/remind", methods=["POST"])
+@require_api_key
+@require_people_admin
+def remind_people():
+    """Run the escalating compliance reminders now (admin); ``dry_run`` reports without sending.
+    ---
+    tags:
+      - People
+    security:
+      - ApiKeyAuth: []
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              dry_run:
+                type: boolean
+                description: Report who would get what; nothing is sent, claimed or recorded.
+    responses:
+      200:
+        description: >-
+          The run report, with the state of each channel (email, Discord), the number of recipients,
+          episodes started and ended, each email (recipient id, name, step, counts, status) and the hourly
+          Discord post (names, counts, status). Names and counts only; never addresses or item contents.
+      400:
+        description: The body is not a JSON object, or dry_run is not a boolean
+      401:
+        description: Missing or invalid API key
+      403:
+        description: Admin access required
+    """
+    from app.services import people_reminders
+
+    data = request.get_json(silent=True) if request.get_data().strip() else {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "The body must be a JSON object"}), 400
+    dry_run = data.get("dry_run", False)
+    if not isinstance(dry_run, bool):
+        return jsonify({"error": "dry_run must be true or false"}), 400
+    report = people_reminders.run(dry_run=dry_run)
+    return jsonify(report)
+
+
 def _csv_cell(value):
     text = "" if value is None else str(value)
     return "'" + text if text.startswith(CSV_FORMULA_PREFIXES) else text

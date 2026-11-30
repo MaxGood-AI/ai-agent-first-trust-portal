@@ -302,3 +302,25 @@ def safe_get(url: str, *, timeout, headers: dict | None = None, max_redirects: i
     finally:
         if own_session:
             session.close()
+
+
+def safe_post(url: str, *, json, timeout, headers: dict | None = None, allow_private: bool = False,
+              session: requests.Session | None = None):
+    """POST a JSON body to ``url`` after checking it; redirects are never followed.
+
+    The response is returned as it came (a redirect answers with its own status). ``session`` defaults
+    to a fresh :func:`guarded_session`, closed before returning. Raises :class:`UnsafeURLError`;
+    transport errors propagate as ``requests.RequestException``.
+    """
+    own_session = session is None
+    if own_session:
+        session = guarded_session(allow_private=allow_private)
+    try:
+        check_url(url, allow_private=allow_private)
+        kwargs = {"json": json, "headers": dict(headers or {}), "timeout": timeout, "allow_redirects": False}
+        if getattr(session, "trust_env", False) or getattr(session, "proxies", None):
+            kwargs["proxies"] = dict(NO_PROXIES)
+        return session.post(url, **kwargs)
+    finally:
+        if own_session:
+            session.close()
