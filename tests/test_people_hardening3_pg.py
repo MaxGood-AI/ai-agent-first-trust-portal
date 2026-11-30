@@ -76,7 +76,7 @@ def test_a_waiver_reason_is_audited_as_a_digest(people):
     rows = db.session.execute(text(
         "SELECT new_values FROM audit_log WHERE table_name = 'person_obligations' AND record_id = :id "
         "AND action = 'UPDATE' ORDER BY id"), {"id": item_id}).all()
-    assert any((row.new_values.get("waiver_reason") or "").startswith("sha256:") for row in rows)
+    assert any((row.new_values.get("waiver_reason") or "").startswith("hmac-sha256:") for row in rows)
     assert SECRET_REASON not in db.session.execute(text("SELECT string_agg(new_values::text, ' ') "
                                                         "FROM audit_log")).scalar()
 
@@ -98,7 +98,7 @@ def test_the_personal_columns_of_a_team_member_are_audited_as_digests(people):
         for values in (row.old_values, row.new_values):
             for column in ("manager_id", "job_role", "start_date", "end_date", "systems"):
                 value = (values or {}).get(column)
-                assert value is None or str(value).startswith("sha256:"), (column, value)
+                assert value is None or str(value).startswith("hmac-sha256:"), (column, value)
     dump = " ".join(str(row) for row in rows)
     for secret in ("private-job-role", "private-system", "2026-03-04", "2027-05-06"):
         assert secret not in dump

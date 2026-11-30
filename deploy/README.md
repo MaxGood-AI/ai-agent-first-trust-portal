@@ -715,6 +715,16 @@ aws cloudtrail lookup-events --region <region> \
   `manager_id`, `job_role`, `start_date`, `end_date` and `systems` in the audit trigger. A rollback
   below 026 records those values in clear in every audit row written afterwards (rows already
   written stay digests); rolling forward again digests the later rows.
+  Revision 029 keys those digests: it generates a random 32-byte key in the owner-only table
+  `audit_digest_keys` (no environment variable or secret; the application role holds no privilege
+  on it) and the trigger records `hmac-sha256:<hex>`. A database dump contains the key table, so a
+  dump is as confidential as the database. Audit rows of `team_members` and `person_obligations` written
+  from revision 026 up to 029 carry unkeyed `sha256:` digests of these columns, and rows written before 026 carry
+  the values themselves; the append-only log keeps them as written. An image rollback leaves the database at 029 and the
+  digests stay keyed. `alembic downgrade` below 029 restores the unkeyed trigger: the audit rows
+  written afterwards carry unkeyed `sha256:` digests of these columns, which a reader recovers by
+  enumerating candidate values; the key table stays, so rows already written stay verifiable and
+  rolling forward again reuses the same key.
 - **Local git sources stay off.** `LOCAL_SOURCE_ROOTS` is not set in the
   container environment, which disables the local-directory git provider in
   production.

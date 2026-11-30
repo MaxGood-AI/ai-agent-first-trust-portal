@@ -159,7 +159,7 @@ def test_no_applicable_item_returns_a_fed_test_to_pending(world):
 def test_auto_assessment_and_not_applicable_tests_are_never_written(world):
     hr_a = db.session.get(TestRecord, "t-HR-A")
     hr_a.test_type = "auto_assessment"
-    hr_a.execution_outcome = None
+    hr_a.execution_outcome = hr_a.comment = None  # a test the rollup never wrote
     db.session.commit()
     service.reconcile()
     db.session.commit()

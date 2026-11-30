@@ -138,7 +138,7 @@ def test_a_failing_requirement_is_skipped_by_the_rollup_and_the_reconcile(app_ct
     assert result["written"] >= 0
 
 
-def test_a_failing_requirement_keeps_the_tests_it_feeds_and_stops_nothing_else(app_ctx):
+def test_a_failing_requirement_fails_the_tests_it_feeds_and_stops_nothing_else(app_ctx):
     approve("nda")
     db.session.add(PersonRequirement(
         id="poison", name="Poison", phase="ongoing", kind="attestation", active=True,
@@ -151,11 +151,12 @@ def test_a_failing_requirement_keeps_the_tests_it_feeds_and_stops_nothing_else(a
     db.session.commit()
     db.session.expire_all()
     assert result["failed"] == 1
-    assert hr_a().execution_outcome == "success"  # HR-A keeps its stored result: poison feeds it
+    assert hr_a().execution_outcome == "failure"  # HR-A fails closed: poison feeds it
+    assert "requirement poison could not be evaluated" in hr_a().finding
     assert db.session.get(TestRecord, "t-HR-B").finding  # every other test is computed
 
 
-def test_a_selector_change_returns_the_old_test_to_pending(app_ctx):
+def test_a_selector_change_fails_the_old_test_that_no_requirement_feeds_any_more(app_ctx):
     approve("nda")
     assert hr_a().execution_outcome == "success"
     load_requirements([dict(r, test={"control_id_short": "HR-A", "name": "Renamed"}) if r["id"] == "nda" else r
@@ -164,8 +165,8 @@ def test_a_selector_change_returns_the_old_test_to_pending(app_ctx):
     db.session.commit()
     db.session.expire_all()
     test = hr_a()
-    assert test.execution_outcome is None and test.status == "pending"
-    assert test.finding.startswith("no applicable items as of ")
+    assert test.execution_outcome == "failure"
+    assert test.finding.startswith("requirement nda could not be evaluated (it matches no test)")
 
 
 def test_an_unknown_pass_rule_returns_the_test_to_pending(app_ctx):

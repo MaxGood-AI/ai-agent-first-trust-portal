@@ -57,7 +57,7 @@ DEFAULT_MAX_DEVICES = 10
 MAX_WAIVER_REASON_CHARS = 2000
 # A person's submission budget (fixed): at most this many submissions and this many file bytes in any
 # 24 hours, and this many file bytes in all, because submissions are evidence and are never deleted.
-MAX_SUBMISSIONS_PER_DAY = 30
+MAX_SUBMISSIONS_PER_DAY = 100
 MAX_SUBMISSION_BYTES_PER_DAY = 30 * 1024 * 1024
 MAX_SUBMISSION_BYTES_TOTAL = 200 * 1024 * 1024
 FILE_EXTENSIONS = {
@@ -429,7 +429,7 @@ def reconcile(now=None, rollup=True, person=None) -> dict:
             policies_cache[requirement.id] = policy_state(requirement.rules)
         return policies_cache[requirement.id]
 
-    broken = set()  # requirements whose rule document raised: logged once, skipped for everyone
+    broken = set()  # requirements that could not be applied: logged once, skipped for everyone
 
     def reconcile_one(member, requirement):
         existing = stored.get((member.id, requirement.id), [])
@@ -467,23 +467,33 @@ def reconcile(now=None, rollup=True, person=None) -> dict:
                 if key not in fresh:
                     counts["updated"] += 1
 
-    for member in people:
-        for requirement in requirements:
-            if requirement.id in broken:
-                continue
-            try:
+    from app.services import people_rollup
+
+    db.session.flush()
+    for requirement in requirements:
+        before = dict(counts)
+
+        def reconcile_requirement(requirement=requirement):
+            problems = people_rollup.evaluation_problems(requirement.rules)
+            if problems:
+                raise ValueError("; ".join(problems))
+            for member in people:
                 reconcile_one(member, requirement)
-            except (TypeError, ValueError, AttributeError, KeyError):
-                broken.add(requirement.id)
-                logger.exception("people_reconcile: requirement %s skipped; its rule document is invalid",
-                                 requirement.id)
+
+        # Each requirement runs in a savepoint: a fault in one (a rule document the loader would
+        # refuse, or a database error) rolls back only its own work, and the rollup fails the tests
+        # it feeds.
+        if not people_rollup.guarded(reconcile_requirement,
+                                      logging.ERROR if requirement.active else logging.WARNING)[0]:
+            broken.add(requirement.id)
+            counts.update(before)
+            logger.error("people_reconcile: requirement %s skipped; its rule document cannot be applied",
+                         requirement.id)
     counts["skipped_requirements"] = len(broken)
     # Obligations of a requirement that is no longer active stay as they are; the rollup returns
     # the tests it fed to pending when no applicable item remains.
     db.session.flush()
     if rollup:
-        from app.services import people_rollup
-
         counts["rollup"] = people_rollup.rollup(now)
     return counts
 
@@ -692,6 +702,17 @@ def submit(actor, subject, obligation, data) -> PersonSubmission:
     db.session.flush()
     refresh(obligation, subject, requirement)
     return submission
+
+
+def confirm_stored(submission_id) -> None:
+    """Raise :class:`PeopleError` (503) unless the committed submission ``submission_id`` exists.
+
+    Called after the commit and before success is reported: a commit that did not keep the row
+    must never be answered as a success.
+    """
+    stored = db.session.query(PersonSubmission.id).filter(PersonSubmission.id == submission_id).first()
+    if stored is None:
+        raise PeopleError("the submission was not saved; please try again", 503)
 
 
 def review(actor, submission, decision, note=None):

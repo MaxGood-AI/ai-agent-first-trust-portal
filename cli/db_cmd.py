@@ -27,7 +27,9 @@
       SELECT/INSERT/UPDATE/DELETE on every table and view, USAGE/SELECT on
       every sequence; SELECT only on ``audit_log``, ``audit_witness_arming``
       and ``alembic_version`` and on their sequences (the audit trigger runs
-      as SECURITY DEFINER, so audited writes still produce audit rows);
+      as SECURITY DEFINER, so audited writes still produce audit rows); no
+      privilege at all on ``audit_digest_keys`` (``OWNER_ONLY_TABLES``), the key of the keyed
+      audit digests;
       SELECT/INSERT on ``audit_witness_publications``; SELECT/INSERT/UPDATE
       (no DELETE) on ``evidence_store_objects``, ``evidence_documents``,
       ``evidence_store_sync_runs`` and ``evidence_store_retention_floors``,
@@ -229,6 +231,9 @@ def run_migrations(url: str | None = None, sleep=time.sleep) -> str:
 # Tables the application role may read but never write: the audit trail, the
 # witness arming record and Alembic's revision. Absent tables are skipped.
 SELECT_ONLY_TABLES = ("audit_log", "audit_witness_arming", "alembic_version")
+# Tables only the owner role reads or writes: the application role holds no privilege on them
+# (the keys of the keyed audit digests, read by the SECURITY DEFINER audit trigger).
+OWNER_ONLY_TABLES = ("audit_digest_keys",)
 # Tables the application role may read and append to, never change: the record
 # of witness publications.
 APPEND_ONLY_TABLES = ("audit_witness_publications",)
@@ -266,6 +271,9 @@ WITH reach AS (
 ), protected AS (
     SELECT c.oid, c.relname FROM pg_catalog.pg_class AS c
     WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relname IN :protected
+), owner_only AS (
+    SELECT c.oid, c.relname FROM pg_catalog.pg_class AS c
+    WHERE c.relnamespace = 'public'::pg_catalog.regnamespace AND c.relname IN :owner_only
 )
 SELECT 'superuser' AS kind, NULL AS subject, reach.rolname FROM reach WHERE reach.rolsuper
 UNION ALL SELECT 'createrole', NULL, reach.rolname FROM reach WHERE reach.rolcreaterole
@@ -292,6 +300,8 @@ UNION ALL SELECT 'write', p.privilege || ' on ' || t.relname, reach.rolname FROM
     WHERE CASE WHEN p.privilege IN ('INSERT', 'UPDATE')
                THEN pg_catalog.has_any_column_privilege(reach.oid, t.oid, p.privilege)
                ELSE pg_catalog.has_table_privilege(reach.oid, t.oid, p.privilege) END
+UNION ALL SELECT 'write', 'SELECT on ' || t.relname, reach.rolname FROM reach
+    CROSS JOIN owner_only AS t WHERE pg_catalog.has_any_column_privilege(reach.oid, t.oid, 'SELECT')
 {parameter_findings}
 """
 PARAMETER_FINDINGS_SQL = """
@@ -374,8 +384,10 @@ def serving_role_problems(url: str) -> list[str]:
             version = int(conn.execute(text("SELECT pg_catalog.current_setting('server_version_num')")).scalar())
             findings = conn.execute(
                 text(_serving_role_sql(version)).bindparams(
-                    bindparam("protected", expanding=True), bindparam("server_roles", expanding=True)),
-                {"protected": list(PROTECTED_TABLES), "server_roles": list(SERVER_ACCESS_ROLES)}).all()
+                    bindparam("protected", expanding=True), bindparam("owner_only", expanding=True),
+                    bindparam("server_roles", expanding=True)),
+                {"protected": list(PROTECTED_TABLES), "owner_only": list(OWNER_ONLY_TABLES),
+                 "server_roles": list(SERVER_ACCESS_ROLES)}).all()
             owned = conn.execute(text(OWNED_OBJECTS_SQL)).mappings().first()
             conn.rollback()
     finally:
@@ -450,6 +462,8 @@ def app_role_grants(conn, role: str, database: str) -> list[str]:
             else:
                 statements += [f"GRANT USAGE, SELECT ON SEQUENCE {target} TO {role}",
                                f"REVOKE UPDATE ON SEQUENCE {target} FROM {role}"]
+        elif relname in OWNER_ONLY_TABLES:
+            statements.append(f"REVOKE ALL ON TABLE {target} FROM {role}")
         elif relname in APPEND_ONLY_TABLES:
             statements += [f"GRANT SELECT, INSERT ON TABLE {target} TO {role}",
                            f"REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER{maintain} "

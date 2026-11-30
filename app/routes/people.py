@@ -106,8 +106,9 @@ def _submit_form(subject, obligation_id, back):
             if value:
                 data.setdefault("fields", {})
                 data["fields"] = dict(data["fields"] or {}, **{spec["key"]: value})
-        service.submit(g.current_team_member, subject, obligation, data)
+        submission_id = service.submit(g.current_team_member, subject, obligation, data).id
         db.session.commit()
+        service.confirm_stored(submission_id)
         flash("Submitted. Thank you.", "success")
     except service.PeopleError as exc:
         db.session.rollback()

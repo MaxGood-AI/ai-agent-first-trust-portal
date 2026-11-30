@@ -42,34 +42,45 @@ class PeopleRequirementsLoader(BaseLoader):
             raise SkipRecord(f"phase must be one of {', '.join(PHASES)}")
         if "kind" in record and record["kind"] not in KINDS:
             raise SkipRecord(f"kind must be one of {', '.join(KINDS)}")
-        rules = record["config"]
-        problems = []
-        if rules.get("subject", "once") not in SUBJECTS:
-            problems.append(f"subject must be one of {', '.join(SUBJECTS)}")
-        if rules.get("approver", "manager") not in APPROVERS:
-            problems.append(f"approver must be one of {', '.join(APPROVERS)}")
-        if rules.get("visibility", "person_and_manager") not in VISIBILITIES:
-            problems.append(f"visibility must be one of {', '.join(VISIBILITIES)}")
-        for key in ("applies_to", "renew", "due", "test", "systems_by_role"):
-            if key in rules and not isinstance(rules[key], dict):
-                problems.append(f"{key} must be an object")
-        if "fields" in rules and not (isinstance(rules["fields"], list)
-                                      and all(isinstance(f, dict) and f.get("key") for f in rules["fields"])):
-            problems.append("fields must be a list of objects that each have a key")
-        for section, key, low in (("renew", "every_days", 1), ("renew", "on_policy_change_days", 1),
-                                  ("due", "days_after_start", 0), ("due", "hours_after_end", 0),
-                                  (None, "max_devices", 1)):
-            holder = rules if section is None else rules.get(section)
-            value = holder.get(key) if isinstance(holder, dict) else None
-            high = BOUNDS[key]
-            if value is not None and (isinstance(value, bool) or not isinstance(value, int)
-                                      or not low <= value <= high):
-                label = key if section is None else f"{section}.{key}"
-                problems.append(f"{label} must be a whole number from {low} to {high}")
-        problems.extend(_type_problems(rules))
+        problems = rule_problems(record["config"])
         if problems:
             raise SkipRecord("; ".join(problems))
         return None
+
+
+def rule_problems(rules) -> list:
+    """Every problem that keeps a rule document from being applied (empty = valid).
+
+    The loader refuses a document with a problem, and the reconcile and the rollup re-check the
+    documents already stored, so a requirement stored by an earlier release fails closed.
+    """
+    if not isinstance(rules, dict):
+        return ["the rule document must be an object"]
+    problems = []
+    if rules.get("subject", "once") not in SUBJECTS:
+        problems.append(f"subject must be one of {', '.join(SUBJECTS)}")
+    if rules.get("approver", "manager") not in APPROVERS:
+        problems.append(f"approver must be one of {', '.join(APPROVERS)}")
+    if rules.get("visibility", "person_and_manager") not in VISIBILITIES:
+        problems.append(f"visibility must be one of {', '.join(VISIBILITIES)}")
+    for key in ("applies_to", "renew", "due", "test", "systems_by_role"):
+        if key in rules and not isinstance(rules[key], dict):
+            problems.append(f"{key} must be an object")
+    if "fields" in rules and not (isinstance(rules["fields"], list)
+                                  and all(isinstance(f, dict) and f.get("key") for f in rules["fields"])):
+        problems.append("fields must be a list of objects that each have a key")
+    for section, key, low in (("renew", "every_days", 1), ("renew", "on_policy_change_days", 1),
+                              ("due", "days_after_start", 0), ("due", "hours_after_end", 0),
+                              (None, "max_devices", 1)):
+        holder = rules if section is None else rules.get(section)
+        value = holder.get(key) if isinstance(holder, dict) else None
+        high = BOUNDS[key]
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)
+                                  or not low <= value <= high):
+            label = key if section is None else f"{section}.{key}"
+            problems.append(f"{label} must be a whole number from {low} to {high}")
+    problems.extend(_type_problems(rules))
+    return problems
 
 
 def _is_text_list(value) -> bool:

@@ -4,7 +4,7 @@ The audit trigger of ``person_obligations`` records ``waiver_reason`` (free text
 writes about a person) as a digest, and the trigger of ``team_members`` records ``manager_id``,
 ``job_role``, ``start_date``, ``end_date`` and ``systems`` as digests beside the key columns
 (the way 024 digests the submission fields): the audit log proves that a value changed and
-which value it was, and never carries the value.
+which value it was to anyone who holds the value (an unkeyed SHA-256 digest; revision 029 keys it).
 
 Expand-only: trigger definitions the previous release never reads. A rollback below 026
 leaves these columns in clear in the audit rows written afterwards.

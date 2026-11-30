@@ -74,7 +74,9 @@ def _submit(subject, obligation_id):
         return jsonify({"error": "Item not found"}), 404
     try:
         submission = service.submit(_actor(), subject, obligation, submission_data())
+        submission_id = submission.id
         db.session.commit()
+        service.confirm_stored(submission_id)
     except service.PeopleError as exc:
         db.session.rollback()
         return _error(exc)

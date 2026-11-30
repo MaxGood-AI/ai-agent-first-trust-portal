@@ -1,6 +1,6 @@
 """Loader for tests.json → TestRecord model."""
 
-from app.models import Control, System, TestRecord
+from app.models import Control, System, TestRecord, db
 from cli.loaders.base import BaseLoader, SkipRecord
 
 
@@ -47,7 +47,21 @@ class TestsLoader(BaseLoader):
         return super()._build_record(item)
 
     def resolve_references(self, item, record, ctx):
-        """The control must exist; an unknown system is dropped with a warning."""
+        """The control must exist; an unknown system is dropped with a warning.
+
+        A test the per-person rollup owns (``people_rollup.owns``) keeps the columns the rollup
+        writes (``people_rollup.ROLLUP_COLUMNS``) and the ``name``, ``control_id`` and ``system_id`` that decide which
+        requirement feeds it: a sync from the evidence repository, which
+        several people may write, imports its other columns and leaves those alone.
+        """
+        from app.services import people_rollup
+
+        stored = db.session.get(TestRecord, record["id"]) if record.get("id") else None
+        if stored is not None and people_rollup.owns(stored):
+            for column in people_rollup.ROLLUP_COLUMNS:
+                record.pop(column, None)
+            for column in ("name", "control_id", "system_id"):  # which requirement feeds the test
+                record[column] = getattr(stored, column)
         control_id = record.get("control_id")
         if not control_id:
             raise SkipRecord("control_id is missing")

@@ -16,7 +16,11 @@ value).
 A test the per-person rollup owns (``people_rollup.owns``: a requirement feeds it, or the
 rollup wrote its result) keeps its result, type, control, name and system: PUT of a changed
 protected column and DELETE answer 409, except that a human compliance admin sets its status
-to ``not_applicable`` (or back to ``pending``).
+to ``not_applicable`` (or back to ``pending``). A PUT that changes the ``control_id_short`` of a
+control a requirement selector names, or the ``short_name`` of a system a per-system test, a
+requirement or a person uses, answers 409 unless a human compliance admin makes it
+(``people_rollup.identity_refusal``); a DELETE of such a control or system answers 409 the same
+way (``people_rollup.deletion_refusal``).
 
 Pentest findings get their id from the server: a POST that names an ``id``
 answers 400 (the id is generated; the response carries it). The pentest
@@ -323,6 +327,10 @@ def _register_crud(model_class, plural_name, required_fields=None):
             refusal = people_rollup.write_refusal(item, data, getattr(g, "current_team_member", None))
             if refusal:
                 return jsonify({"error": refusal}), 409
+        if model_class in (Control, System):
+            refusal = people_rollup.identity_refusal(item, data, getattr(g, "current_team_member", None))
+            if refusal:
+                return jsonify({"error": refusal}), 409
         err = (decode_file_data(data) or url_fields_error(model_class.__tablename__, data)
                or column_errors(model_class, data))
         if err:
@@ -368,6 +376,10 @@ def _register_crud(model_class, plural_name, required_fields=None):
             return jsonify({"error": STORE_FINDING_ERROR}), 409
         if model_class is TestRecord and people_rollup.owns(item):
             return jsonify({"error": people_rollup.OWNED_MESSAGE}), 409
+        if model_class in (Control, System):
+            refusal = people_rollup.deletion_refusal(item, getattr(g, "current_team_member", None))
+            if refusal:
+                return jsonify({"error": refusal}), 409
 
         db.session.delete(item)
         db.session.commit()
