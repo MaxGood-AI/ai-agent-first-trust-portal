@@ -266,8 +266,8 @@ def test_session_lifetime_is_configurable(app_ctx, client, admin):
 # ----- public pages set no cookie -----
 
 @pytest.mark.parametrize("path,status", [("/", 200), ("/controls", 200), ("/policies", 200),
-                                         ("/systems", 200), ("/vendors", 200), ("/risks", 404),
-                                         ("/status", 200), ("/legal", 200), ("/ai-transparency", 200)])
+                                         ("/systems", 200), ("/vendors", 200), ("/subprocessors", 200),
+                                         ("/risks", 404), ("/status", 200), ("/legal", 200), ("/ai-transparency", 200)])
 def test_public_pages_set_no_cookie(client, path, status):
     resp = client.get(path)
     assert resp.status_code == status
@@ -498,8 +498,9 @@ def test_rendered_pages_conform_to_the_csp(client, admin, seeded):
     from app.services.settings_service import PUBLIC_SECTION_KEYS, update_portal_settings
 
     update_portal_settings({"public_sections": list(PUBLIC_SECTION_KEYS)})
-    public = ["/", "/controls", "/controls/c1", "/policies", "/systems", "/vendors", "/risks", "/status",
-              "/legal", "/ai-transparency", "/admin/login", "/admin/client-login"]
+    public = ["/", "/controls", "/controls/c1", "/policies", "/systems", "/vendors",
+              "/subprocessors", "/risks", "/status", "/legal", "/ai-transparency", "/admin/login",
+              "/admin/client-login"]
     for path in public:
         resp = client.get(path)
         assert resp.status_code == 200, path

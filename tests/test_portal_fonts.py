@@ -207,7 +207,7 @@ def test_admin_form_rejects_injection(client, headers, bad):
 
 # --- rendering ---
 
-PUBLIC_PAGES = ["/", "/controls", "/policies", "/systems", "/vendors", "/status",
+PUBLIC_PAGES = ["/", "/controls", "/policies", "/systems", "/vendors", "/subprocessors", "/status",
                 "/ai-transparency", "/legal", "/admin/login"]
 
 

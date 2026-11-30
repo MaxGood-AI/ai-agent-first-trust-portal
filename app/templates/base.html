@@ -24,6 +24,7 @@
                 {% if "policies" in sections %}<li><a href="{{ url_for('portal.policies') }}">Policies</a></li>{% endif %}
                 {% if "systems" in sections %}<li><a href="{{ url_for('portal.systems') }}">Systems</a></li>{% endif %}
                 {% if "vendors" in sections %}<li><a href="{{ url_for('portal.vendors') }}">Vendors</a></li>{% endif %}
+                {% if "vendors" in sections %}<li><a href="{{ url_for('portal.subprocessors') }}">Sub-processors</a></li>{% endif %}
                 {% if "risks" in sections %}<li><a href="{{ url_for('portal.risks') }}">Risks</a></li>{% endif %}
                 {% if "status" in sections %}<li><a href="{{ url_for('portal.status') }}">Status</a></li>{% endif %}
                 {% if "ai_transparency" in sections %}<li><a href="{{ url_for('portal.ai_transparency') }}">AI Transparency</a></li>{% endif %}

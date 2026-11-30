@@ -29,7 +29,7 @@ PUBLIC_SECTIONS = (
     ("controls", "Controls", "/controls, /controls/<id>"),
     ("policies", "Policies (approved only)", "/policies, /policies/<id or slug>"),
     ("systems", "Systems", "/systems"),
-    ("vendors", "Vendors", "/vendors"),
+    ("vendors", "Vendors and sub-processors", "/vendors, /subprocessors"),
     ("risks", "Risk register", "/risks"),
     ("ai_transparency", "AI transparency", "/ai-transparency"),
     ("legal", "Legal (privacy, terms, accessibility)", "/legal"),

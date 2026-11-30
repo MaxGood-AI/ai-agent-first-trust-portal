@@ -135,7 +135,7 @@ PUBLIC_PAGES = {
     "controls": ["/controls", "/controls/c1"],
     "policies": ["/policies", "/policies/p-ok"],
     "systems": ["/systems"],
-    "vendors": ["/vendors"],
+    "vendors": ["/vendors", "/subprocessors"],
     "risks": ["/risks"],
     "ai_transparency": ["/ai-transparency"],
     "legal": ["/legal"],
@@ -161,7 +161,7 @@ def test_default_sections_are_public(app_ctx, client, portal_data):
         for path in PUBLIC_PAGES[section]:
             assert client.get(path).status_code == 200, path
     home = client.get("/").get_data(as_text=True)
-    for href in ('href="/controls"', 'href="/policies"', 'href="/systems"', 'href="/vendors"',
+    for href in ('href="/controls"', 'href="/policies"', 'href="/systems"', 'href="/vendors"', 'href="/subprocessors"',
                  'href="/status"', 'href="/ai-transparency"', 'href="/legal"'):
         assert href in home, href
 

@@ -18,7 +18,7 @@ TOOLTIPS = {
 
     # Vendors page
     "vendor_status": "The current vendor relationship status: Active (in use), Inactive (no longer used), Under Review (being evaluated).",
-    "is_subprocessor": "Whether this vendor processes personal data on behalf of the organization. Subprocessors must be disclosed under GDPR and PIPEDA.",
+    "is_subprocessor": "Whether this vendor is a sub-processor: a third party the organization engages to process personal data that the organization processes on behalf of its customers. Sub-processors are listed on the public sub-processors page.",
     "vendor_classification": "The sensitivity levels of data shared with this vendor.",
 
     # Risks page

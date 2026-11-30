@@ -173,6 +173,15 @@ def vendors():
     return render_template("portal/vendors.html", vendors=all_vendors)
 
 
+@portal_bp.route("/subprocessors")
+@public_section("vendors")
+def subprocessors():
+    """List the active vendors that are sub-processors of customers' personal data."""
+    listed = (Vendor.query.filter(Vendor.is_subprocessor.is_(True), Vendor.status == "active")
+              .order_by(Vendor.name).all())
+    return render_template("portal/subprocessors.html", vendors=listed)
+
+
 @portal_bp.route("/risks")
 @public_section("risks")
 def risks():

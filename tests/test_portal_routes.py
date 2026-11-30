@@ -4,7 +4,7 @@ import pytest
 
 from app import create_app
 from app.config import TestConfig
-from app.models import db, Control, Policy, TestRecord
+from app.models import db, Control, Policy, TestRecord, Vendor
 from app.services import team_service
 
 
@@ -110,6 +110,48 @@ def test_portal_vendors(client):
     resp = client.get("/vendors")
     assert resp.status_code == 200
     assert b"Vendor Inventory" in resp.data
+
+
+def _add_vendors(app_ctx):
+    with app_ctx.app_context():
+        db.session.add_all([
+            Vendor(id="v-sub", name="Zeta Hosting", status="active", is_subprocessor=True,
+                   purpose="Hosts customer data", locations=[{"label": "Canada", "value": "ca"}]),
+            Vendor(id="v-sub2", name="Alpha Mail", status="active", is_subprocessor=True),
+            Vendor(id="v-plain", name="Plain Vendor", status="active", is_subprocessor=False),
+            Vendor(id="v-old", name="Retired Processor", status="inactive", is_subprocessor=True),
+        ])
+        db.session.commit()
+
+
+def test_subprocessors_page_is_public_and_lists_only_active_flagged_vendors(app_ctx, client):
+    _add_vendors(app_ctx)
+    resp = client.get("/subprocessors")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert "Zeta Hosting" in html and "Hosts customer data" in html and "Canada" in html
+    assert "Plain Vendor" not in html
+    assert "Retired Processor" not in html
+    assert html.index("Alpha Mail") < html.index("Zeta Hosting")
+    assert "process personal data on behalf of the organization's customers" in html
+
+
+def test_subprocessors_page_shows_empty_state(client):
+    resp = client.get("/subprocessors")
+    assert resp.status_code == 200
+    assert b"No sub-processors are currently listed." in resp.data
+    assert b"<table>" not in resp.data
+
+
+def test_subprocessors_link_in_navigation_and_on_vendors_page(client):
+    assert b'href="/subprocessors"' in client.get("/").data
+    assert b'href="/subprocessors"' in client.get("/vendors").data
+
+
+def test_subprocessors_page_follows_the_vendors_section(client, admin_member):
+    client.put("/api/settings", headers=_auth(admin_member), json={"public_sections": ["overview"]})
+    assert client.get("/subprocessors").status_code == 404
+    assert b'href="/subprocessors"' not in client.get("/").data
 
 
 def test_portal_risks_is_private_until_published(client, admin_member):

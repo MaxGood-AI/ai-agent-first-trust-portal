@@ -10,7 +10,7 @@
       "id": { "type": "string", "format": "uuid" },
       "name": { "type": "string" },
       "status": { "type": "string", "enum": ["active", "inactive", "under_review"] },
-      "is_subprocessor": { "type": "boolean" },
+      "is_subprocessor": { "type": "boolean", "description": "A sub-processor: a third party engaged to process personal data that the organization processes on behalf of its customers" },
       "classification": { "type": "array", "items": { "type": "string" } },
       "locations": {
         "type": "array",

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Sub-processors{% endblock %}
+
+{% block content %}
+<h1>Sub-processors</h1>
+<p>These are the third parties that process personal data on behalf of the organization's customers.</p>
+
+{% if vendors %}
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Purpose</th>
+            <th>Processing locations</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for vendor in vendors %}
+        <tr>
+            <td>{% if vendor.website_url %}<a href="{{ vendor.website_url|safe_url }}" rel="noopener noreferrer">{{ vendor.name }}</a>{% else %}{{ vendor.name }}{% endif %}</td>
+            <td>{{ vendor.purpose or '' }}</td>
+            <td>{{ (vendor.locations or [])|map(attribute='label')|join(', ') }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>No sub-processors are currently listed.</p>
+{% endif %}
+{% endblock %}
