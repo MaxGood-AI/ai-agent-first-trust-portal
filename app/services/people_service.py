@@ -53,6 +53,11 @@ MAX_SYSTEMS = 100
 # A person holds at most this many devices unless the per_device requirement sets ``max_devices``.
 DEFAULT_MAX_DEVICES = 10
 MAX_WAIVER_REASON_CHARS = 2000
+# A person's submission budget (fixed): at most this many submissions and this many file bytes in any
+# 24 hours, and this many file bytes in all, because submissions are evidence and are never deleted.
+MAX_SUBMISSIONS_PER_DAY = 30
+MAX_SUBMISSION_BYTES_PER_DAY = 30 * 1024 * 1024
+MAX_SUBMISSION_BYTES_TOTAL = 200 * 1024 * 1024
 FILE_EXTENSIONS = {
     "image/png": (".png",), "image/jpeg": (".jpg", ".jpeg"), "image/gif": (".gif",), "image/webp": (".webp",),
     "application/pdf": (".pdf",), "text/plain": (".txt",),
@@ -420,42 +425,55 @@ def reconcile(now=None, rollup=True, person=None) -> dict:
             policies_cache[requirement.id] = policy_state(requirement.rules)
         return policies_cache[requirement.id]
 
+    broken = set()  # requirements whose rule document raised: logged once, skipped for everyone
+
+    def reconcile_one(member, requirement):
+        existing = stored.get((member.id, requirement.id), [])
+        wanted = subject_keys(requirement, member, existing) if applies(requirement, member) else []
+        by_key = {o.subject_key: o for o in existing}
+        fresh = set()
+        for key in wanted:
+            if key not in by_key:
+                obligation = PersonObligation(id=str(uuid.uuid4()), member_id=member.id,
+                                              requirement_id=requirement.id, subject_key=key,
+                                              status="open", created_at=now)
+                db.session.add(obligation)
+                db.session.flush()
+                by_key[key] = obligation
+                fresh.add(key)
+                counts["created"] += 1
+        for key, obligation in by_key.items():
+            if key not in wanted:
+                # Items of a deactivated person outside the offboarding phase stay as they are.
+                if member.is_active and obligation.status not in ("not_applicable",) + FROZEN_STATUSES:
+                    obligation.status = "not_applicable"
+                    counts["closed"] += 1
+                continue
+            if obligation.status == "not_applicable":
+                if removed_by_admin(obligation):
+                    continue
+                obligation.status = "open"
+            state = evaluate(obligation, requirement, member, now, policies_for(requirement))
+            changes = {"status": state["status"], "due_at": state["due_at"],
+                       "satisfied_until": state["satisfied_until"],
+                       "current_submission_id": state["current_submission_id"]}
+            if any(not _same(getattr(obligation, name), value) for name, value in changes.items()):
+                for name, value in changes.items():
+                    setattr(obligation, name, value)
+                if key not in fresh:
+                    counts["updated"] += 1
+
     for member in people:
         for requirement in requirements:
-            existing = stored.get((member.id, requirement.id), [])
-            wanted = subject_keys(requirement, member, existing) if applies(requirement, member) else []
-            by_key = {o.subject_key: o for o in existing}
-            fresh = set()
-            for key in wanted:
-                if key not in by_key:
-                    obligation = PersonObligation(id=str(uuid.uuid4()), member_id=member.id,
-                                                  requirement_id=requirement.id, subject_key=key,
-                                                  status="open", created_at=now)
-                    db.session.add(obligation)
-                    db.session.flush()
-                    by_key[key] = obligation
-                    fresh.add(key)
-                    counts["created"] += 1
-            for key, obligation in by_key.items():
-                if key not in wanted:
-                    # Items of a deactivated person outside the offboarding phase stay as they are.
-                    if member.is_active and obligation.status not in ("not_applicable",) + FROZEN_STATUSES:
-                        obligation.status = "not_applicable"
-                        counts["closed"] += 1
-                    continue
-                if obligation.status == "not_applicable":
-                    if removed_by_admin(obligation):
-                        continue
-                    obligation.status = "open"
-                state = evaluate(obligation, requirement, member, now, policies_for(requirement))
-                changes = {"status": state["status"], "due_at": state["due_at"],
-                           "satisfied_until": state["satisfied_until"],
-                           "current_submission_id": state["current_submission_id"]}
-                if any(not _same(getattr(obligation, name), value) for name, value in changes.items()):
-                    for name, value in changes.items():
-                        setattr(obligation, name, value)
-                    if key not in fresh:
-                        counts["updated"] += 1
+            if requirement.id in broken:
+                continue
+            try:
+                reconcile_one(member, requirement)
+            except (TypeError, ValueError, AttributeError, KeyError):
+                broken.add(requirement.id)
+                logger.exception("people_reconcile: requirement %s skipped; its rule document is invalid",
+                                 requirement.id)
+    counts["skipped_requirements"] = len(broken)
     # Obligations of a requirement that is no longer active stay as they are; the rollup returns
     # the tests it fed to pending when no applicable item remains.
     db.session.flush()
@@ -584,6 +602,37 @@ def possible_reviewers(requirement, subject, submitter):
     return list(candidates.values())
 
 
+def _check_submission_limits(actor, obligation, size):
+    """Refuse a submission that would break the one-pending rule or the submitter's budget.
+
+    One submission per obligation awaits review at a time (409). ``actor`` (the submitter) may
+    make at most ``MAX_SUBMISSIONS_PER_DAY`` submissions and add ``MAX_SUBMISSION_BYTES_PER_DAY``
+    bytes of files in any 24 hours, and ``MAX_SUBMISSION_BYTES_TOTAL`` bytes of files in all (429):
+    submissions are never deleted. The audit-chain lock is taken first, so parallel requests
+    check and insert one after the other.
+    """
+    from sqlalchemy import func
+
+    from app.services import audit_chain
+
+    audit_chain.lock_audit_chain(db.session)
+    if db.session.query(PersonSubmission.id).filter(
+            PersonSubmission.obligation_id == obligation.id,
+            PersonSubmission.review_status == "pending").first() is not None:
+        raise PeopleError("a submission for this item is awaiting review; wait for its review", 409)
+    size_sum = func.coalesce(func.sum(func.length(PersonSubmission.file_data)), 0)
+    day_start = now_utc() - timedelta(days=1)
+    mine = PersonSubmission.submitted_by == actor.id
+    count, day_bytes = db.session.query(func.count(PersonSubmission.id), size_sum).filter(
+        mine, PersonSubmission.submitted_at >= day_start).one()
+    if count >= MAX_SUBMISSIONS_PER_DAY or day_bytes + size > MAX_SUBMISSION_BYTES_PER_DAY:
+        raise PeopleError("too many submissions in the last 24 hours; try again later", 429)
+    total_bytes = db.session.query(size_sum).filter(mine).scalar()
+    if total_bytes + size > MAX_SUBMISSION_BYTES_TOTAL:
+        raise PeopleError("the files you submitted reach the most the portal keeps for one person; "
+                          "ask a compliance admin", 429)
+
+
 def submit(actor, subject, obligation, data) -> PersonSubmission:
     """Record ``actor``'s submission for ``subject``'s ``obligation`` (the caller commits).
 
@@ -606,6 +655,7 @@ def submit(actor, subject, obligation, data) -> PersonSubmission:
     fields = _validated_fields(requirement, data)
     url = (data.get("url") or "").strip() or None
     name, mime, content = _file_from(data)
+    _check_submission_limits(actor, obligation, len(content or b""))
     if requirement.kind == "link" and not url:
         raise PeopleError("a link is required")
     if requirement.kind == "file" and content is None:
@@ -677,7 +727,7 @@ def refresh(obligation, subject, requirement) -> dict:
     db.session.flush()
     from app.services import people_rollup
 
-    people_rollup.rollup(now_utc())
+    people_rollup.rollup(now_utc(), requirement_ids={requirement.id})
     return state
 
 
@@ -746,7 +796,7 @@ def add_device(actor, subject, label) -> PersonObligation:
     db.session.flush()
     from app.services import people_rollup
 
-    people_rollup.rollup(now_utc())
+    people_rollup.rollup(now_utc(), requirement_ids={r.id for r in requirements})
     return created
 
 
@@ -808,7 +858,7 @@ def remove_device(actor, subject, label, reason) -> list:
     db.session.flush()
     from app.services import people_rollup
 
-    people_rollup.rollup(now_utc())
+    people_rollup.rollup(now_utc(), requirement_ids={o.requirement_id for o in closed})
     return closed
 
 

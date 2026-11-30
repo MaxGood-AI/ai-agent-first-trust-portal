@@ -709,6 +709,10 @@ aws cloudtrail lookup-events --region <region> \
   check constraint keeps `api_key_hash` NULL for members: an older image authenticates
   no member key and cannot re-key a member, so a rollback needs no extra step.
   `python -m cli people-revoke-member-keys` ends every member's access at once.
+  Revision 026 digests `person_obligations.waiver_reason` and the `team_members` columns
+  `manager_id`, `job_role`, `start_date`, `end_date` and `systems` in the audit trigger. A rollback
+  below 026 records those values in clear in every audit row written afterwards (rows already
+  written stay digests); rolling forward again digests the later rows.
 - **Local git sources stay off.** `LOCAL_SOURCE_ROOTS` is not set in the
   container environment, which disables the local-directory git provider in
   production.

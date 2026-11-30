@@ -64,7 +64,7 @@ def test_client_login_invalid_key(client):
     resp = client.post("/admin/client-login",
                        data={"api_key": "bogus-key-12345"})
     assert resp.status_code == 401
-    assert b"Invalid access key" in resp.data
+    assert b"Invalid compliance report access key" in resp.data
 
 
 def test_client_login_expired_key(client, expired_client):
@@ -78,7 +78,7 @@ def test_client_login_non_client_role_rejected(client, admin_member):
     resp = client.post("/admin/client-login",
                        data={"api_key": admin_member.issued_api_key})
     assert resp.status_code == 401
-    assert b"Invalid access key" in resp.data
+    assert b"Invalid compliance report access key" in resp.data
 
 
 # --- Client report ---
@@ -265,14 +265,14 @@ def test_deactivated_client_cannot_login(app_ctx, client, client_member):
     resp = client.post("/admin/client-login",
                        data={"api_key": client_member.issued_api_key})
     assert resp.status_code == 401
-    assert b"Invalid access key" in resp.data
+    assert b"Invalid compliance report access key" in resp.data
 
 
 def test_client_login_empty_key(client):
     """Empty API key should show error."""
     resp = client.post("/admin/client-login", data={"api_key": ""})
     assert resp.status_code == 401
-    assert b"Invalid access key" in resp.data
+    assert b"Invalid compliance report access key" in resp.data
 
 
 def test_client_cannot_access_settings(client, client_member):

@@ -24,8 +24,18 @@ pages may render a test's finding. The finding ends with the date of the last ru
 written only when its outcome or finding differs from the stored one, so a rollup of
 unchanged data on the same day produces no audit rows. Tests of type
 ``auto_assessment`` (fed by collectors) are never written.
+
+A test the rollup owns is one a requirement feeds (:func:`owns`) or one whose ``comment`` is
+the rollup's ``COMMENT``: only the rollup changes its result, type, control or existence, and
+only a human compliance admin sets it ``not_applicable`` (the API routes refuse every other
+writer). A test whose requirement no longer feeds it (the selector changed, the pass rule is
+unknown, the requirement is gone) returns to ``pending`` at the next full rollup. A requirement
+whose rule document raises is skipped and logged: the tests it feeds keep their stored result
+and every other test is computed as usual. ``rollup(requirement_ids=...)`` computes only the
+tests those requirements feed (after one person's submission or review).
 """
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -35,6 +45,7 @@ from app.models import (db, Control, Evidence, PersonObligation, PersonRequireme
 from app.models.team_member import PERSON_ROLES
 from app.services.test_execution import apply_outcome
 
+logger = logging.getLogger(__name__)
 COLLECTOR_NAME = "people-compliance"
 COMMENT = "Computed from the per-person compliance items; counts only."
 
@@ -70,12 +81,66 @@ def _all_tests_for(selector):
     return query.order_by(TestRecord.id).all()
 
 
+def owns(test) -> bool:
+    """True when the rollup owns ``test``: it wrote the test's result, or a requirement feeds it.
+
+    The API refuses every change to such a test except by the rollup (or a human compliance
+    admin setting it ``not_applicable``).
+    """
+    if test.comment == COMMENT:
+        return True
+    if test.test_type != "self_assessment" or test.control_id is None:
+        return False
+    control = db.session.get(Control, test.control_id)
+    if control is None or not control.control_id_short:
+        return False
+    for requirement in PersonRequirement.query.all():
+        selector = _selector(requirement)
+        if selector is None or selector.get("control_id_short") != control.control_id_short:
+            continue
+        if selector.get("name") and selector["name"] != test.name:
+            continue
+        if selector.get("per_system") and test.system_id is None:
+            continue
+        return True
+    return False
+
+
+OWNED_MESSAGE = ("this test is computed from the per-person compliance items: only the rollup changes its "
+                 "result, type, control or existence, and only a human compliance admin sets it not applicable")
+# Columns of a test the rollup writes or that decide which requirement feeds it.
+PROTECTED_TEST_COLUMNS = ("control_id", "name", "system_id", "test_type", "status", "evidence_status",
+                          "last_executed_at", "due_at", "execution_status", "execution_outcome", "finding",
+                          "comment")
+
+
+def write_refusal(test, data, actor):
+    """The message that refuses an API update of ``test`` with ``data``, or None when it is allowed.
+
+    A test the rollup owns (:func:`owns`) keeps every protected column; a human compliance admin
+    may set its status to ``not_applicable`` (or back to ``pending``).
+    """
+    from app.services import people_permissions as perms
+
+    if not owns(test):
+        return None
+    for key, value in data.items():
+        if key not in PROTECTED_TEST_COLUMNS:
+            continue
+        if key == "status" and value in ("not_applicable", "pending") and perms.is_admin(actor):
+            continue
+        if value != getattr(test, key, None):
+            return OWNED_MESSAGE
+    return None
+
+
 def _selector(requirement):
     """The test selector of ``requirement`` when it feeds tests under the default pass rule, else None."""
     selector = requirement.rules.get("test")
-    if not isinstance(selector, dict) or not selector.get("control_id_short"):
+    if not isinstance(selector, dict) or not isinstance(selector.get("control_id_short"), str) \
+            or not selector["control_id_short"]:
         return None
-    if (requirement.rules.get("pass_rule") or "all_applicable_current") != "all_applicable_current":
+    if requirement.rules.get("pass_rule", "all_applicable_current") != "all_applicable_current":
         return None
     return selector
 
@@ -87,50 +152,82 @@ def _virtual_state(service, requirement, member):
             "self_attested": False}
 
 
-def _buckets(now):
-    """``({test id: [(obligation or None, state, test)]}, {test id: test})`` over the people every
-    requirement that names a test covers (the second holds every test any requirement can feed)."""
+def _requirement_entries(service, requirement, selector, people, stored, now, scope, tests):
+    """``[(test id, (obligation or None, state, test))]`` of one active requirement over everyone it covers."""
+    entries = []
+    policies = service.policy_state(requirement.rules)
+    for member in people:
+        if not service.applies(requirement, member):
+            continue
+        existing = stored.get((member.id, requirement.id), [])
+        by_key = {o.subject_key: o for o in existing}
+        for key in service.subject_keys(requirement, member, existing):
+            obligation = by_key.get(key)
+            if obligation is not None and (obligation.status == "waived" or service.removed_by_admin(obligation)):
+                continue
+            if obligation is None:
+                state = _virtual_state(service, requirement, member)
+            else:
+                state = service.evaluate(obligation, requirement, member, now, policies)
+            if not member.is_active and state["status"] == "satisfied":
+                continue  # a departed person's finished offboarding item
+            system_key = key if selector.get("per_system") else None
+            if system_key not in tests:
+                tests[system_key] = [t for t in _tests_for(selector, system_key)
+                                     if scope is None or t.id in scope]
+            for test in tests[system_key]:
+                entries.append((test.id, (obligation, state, test)))
+    return entries
+
+
+def _buckets(now, requirement_ids=None):
+    """``(buckets, fed, failed)`` over the people every requirement that names a test covers.
+
+    ``buckets`` maps a test id to ``[(obligation or None, state, test)]``; ``fed`` holds every test
+    any requirement can feed; ``failed`` holds the ids of the tests fed by a requirement whose rule
+    document raised (it is logged and left out, so one bad requirement stops nothing else).
+    ``requirement_ids`` limits the work to the tests those requirements feed.
+    """
     from app.services import people_service as service
 
-    buckets, fed, tests = {}, {}, {}
-    policies = {}
     requirements = PersonRequirement.query.order_by(PersonRequirement.id).all()
-    people = TeamMember.query.filter(TeamMember.role.in_(PERSON_ROLES)).order_by(TeamMember.id).all()
-    stored = {}
-    for obligation in PersonObligation.query.all():
-        stored.setdefault((obligation.member_id, obligation.requirement_id), []).append(obligation)
+    scope = None
+    if requirement_ids is not None:
+        scope = set()
+        for requirement in requirements:
+            selector = _selector(requirement) if requirement.id in requirement_ids else None
+            if selector is not None:
+                scope.update(test.id for test in _all_tests_for(selector))
+    buckets, fed, failed, work = {}, {}, set(), []
     for requirement in requirements:
         selector = _selector(requirement)
         if selector is None:
             continue
-        for test in _all_tests_for(selector):
-            fed[test.id] = test
-        if not requirement.active:
+        feeds = [test for test in _all_tests_for(selector) if scope is None or test.id in scope]
+        if not feeds:
             continue
-        if requirement.id not in policies:
-            policies[requirement.id] = service.policy_state(requirement.rules)
-        for member in people:
-            if not service.applies(requirement, member):
-                continue
-            existing = stored.get((member.id, requirement.id), [])
-            by_key = {o.subject_key: o for o in existing}
-            for key in service.subject_keys(requirement, member, existing):
-                obligation = by_key.get(key)
-                if obligation is not None and (obligation.status == "waived" or service.removed_by_admin(obligation)):
-                    continue
-                if obligation is None:
-                    state = _virtual_state(service, requirement, member)
-                else:
-                    state = service.evaluate(obligation, requirement, member, now, policies[requirement.id])
-                if not member.is_active and state["status"] == "satisfied":
-                    continue  # a departed person's finished offboarding item
-                system_key = key if selector.get("per_system") else None
-                cache_key = (requirement.id, system_key)
-                if cache_key not in tests:
-                    tests[cache_key] = _tests_for(selector, system_key)
-                for test in tests[cache_key]:
-                    buckets.setdefault(test.id, []).append((obligation, state, test))
-    return buckets, fed
+        for test in feeds:
+            fed[test.id] = test
+        if requirement.active:
+            work.append((requirement, selector, feeds))
+    if not work:
+        return buckets, fed, failed
+    people = TeamMember.query.filter(TeamMember.role.in_(PERSON_ROLES)).order_by(TeamMember.id).all()
+    stored = {}
+    for obligation in PersonObligation.query.filter(
+            PersonObligation.requirement_id.in_([item[0].id for item in work])).all():
+        stored.setdefault((obligation.member_id, obligation.requirement_id), []).append(obligation)
+    for requirement, selector, feeds in work:
+        try:
+            entries = _requirement_entries(service, requirement, selector, people, stored, now, scope, {})
+        except Exception:  # noqa: BLE001 - a bad rule document must not stop the other requirements
+            logger.exception("people_rollup: requirement %s skipped; the tests it feeds keep their result",
+                             requirement.id)
+            failed.update(test.id for test in feeds)
+            continue
+        for test_id, entry in entries:
+            buckets.setdefault(test_id, []).append(entry)
+    return buckets, fed, failed
 
 
 def _summarise(entries, now):
@@ -174,17 +271,28 @@ def _clear(test, now):
     return True
 
 
-def rollup(now=None) -> dict:
+def rollup(now=None, requirement_ids=None) -> dict:
     """Write the rolled-up result of every test fed by a requirement; returns counts.
 
-    Returns ``{"tests": n, "written": n}``: tests fed, tests whose stored result changed.
+    Returns ``{"tests": n, "written": n, "failed": n}``: tests fed, tests whose stored result
+    changed, tests left as they were because a requirement that feeds them raised. With
+    ``requirement_ids`` only the tests those requirements feed are computed (the cost of one
+    submission); the full rollup also returns a test the rollup wrote earlier that no requirement
+    feeds any more to ``pending``.
     """
     now = now or datetime.now(timezone.utc)
     written = 0
-    buckets, fed = _buckets(now)
-    for test_id in sorted(set(fed) - set(buckets)):
+    buckets, fed, failed = _buckets(now, requirement_ids)
+    if requirement_ids is None:
+        for test in TestRecord.query.filter(TestRecord.comment == COMMENT,
+                                            TestRecord.test_type == "self_assessment",
+                                            TestRecord.status != "not_applicable").all():
+            fed.setdefault(test.id, test)
+    for test_id in sorted(set(fed) - set(buckets) - failed):
         written += _clear(fed[test_id], now)
     for test_id, entries in sorted(buckets.items()):
+        if test_id in failed:
+            continue
         test = entries[0][2]
         outcome, finding, current, total = _summarise(entries, now)
         current_until = sorted({state["satisfied_until"] for _, state, _ in entries
@@ -213,4 +321,4 @@ def rollup(now=None) -> dict:
         if due is not None:
             test.due_at = due
         written += 1
-    return {"tests": len(set(fed) | set(buckets)), "written": written}
+    return {"tests": len(set(fed) | set(buckets)), "written": written, "failed": len(failed)}

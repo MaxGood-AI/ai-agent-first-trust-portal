@@ -13,6 +13,11 @@ constraint answers 409 for an id that already exists and 400 otherwise (an
 unknown reference such as a missing ``control_id``, or a missing required
 value).
 
+A test the per-person rollup owns (``people_rollup.owns``: a requirement feeds it, or the
+rollup wrote its result) keeps its result, type, control, name and system: PUT of a changed
+protected column and DELETE answer 409, except that a human compliance admin sets its status
+to ``not_applicable`` (or back to ``pending``).
+
 Pentest findings get their id from the server: a POST that names an ``id``
 answers 400 (the id is generated; the response carries it). The pentest
 findings of the evidence store's namespace (``source_file`` starting
@@ -25,7 +30,7 @@ import base64
 import uuid
 from datetime import date, datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from sqlalchemy import Boolean, Date, DateTime, Float, Integer, LargeBinary, Numeric, String
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DataError, IntegrityError
@@ -36,6 +41,7 @@ from app.models import (
     Evidence, RiskRegister, PentestFinding,
 )
 from app.security import url_fields_error
+from app.services import people_rollup
 
 crud_bp = Blueprint("crud", __name__)
 
@@ -313,6 +319,10 @@ def _register_crud(model_class, plural_name, required_fields=None):
             return jsonify({"error": "Request body required"}), 400
         if _store_finding(model_class, item, data):
             return jsonify({"error": STORE_FINDING_ERROR}), 409
+        if model_class is TestRecord:
+            refusal = people_rollup.write_refusal(item, data, getattr(g, "current_team_member", None))
+            if refusal:
+                return jsonify({"error": refusal}), 409
         err = (decode_file_data(data) or url_fields_error(model_class.__tablename__, data)
                or column_errors(model_class, data))
         if err:
@@ -356,6 +366,8 @@ def _register_crud(model_class, plural_name, required_fields=None):
             return jsonify({"error": "Not found"}), 404
         if _store_finding(model_class, item):
             return jsonify({"error": STORE_FINDING_ERROR}), 409
+        if model_class is TestRecord and people_rollup.owns(item):
+            return jsonify({"error": people_rollup.OWNED_MESSAGE}), 409
 
         db.session.delete(item)
         db.session.commit()

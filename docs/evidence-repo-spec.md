@@ -126,6 +126,8 @@ Each object is one requirement; `id` and `name` are required, every other key is
 | `test` | `{control_id_short, name, per_system}` | The `self_assessment` tests the item feeds: those of the control (with that `name` when given; for `per_system` the test of each system) |
 | `pass_rule` | `all_applicable_current` | A test passes only when every applicable item is current, fails when one is not satisfied and past due, and is pending otherwise |
 
+The loader skips, with an error line, an item whose rule values have the wrong type (`policy_slugs`, `systems_by_role`, `applies_to` lists, `fields[]` keys, types, choices and `required`, `statement`, `test.control_id_short`, `test.name`, `test.per_system`) or whose `pass_rule` is not `all_applicable_current`.
+
 A submission approved by someone other than its submitter is `approved`; one whose submitter is the
 only person who could review it (the sole compliance admin, or the person's top manager) is
 approved at once and flagged `self_attested`, in every view and in the test's finding.

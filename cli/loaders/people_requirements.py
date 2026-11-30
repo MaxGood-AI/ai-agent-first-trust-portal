@@ -8,12 +8,15 @@ stored in ``config``. The file holds rules only, never personal data.
 
 from app.models import PersonRequirement
 from app.models.person_requirement import KINDS, PHASES
+from app.models.team_member import PERSON_ROLES
 from cli.loaders.base import BaseLoader, SkipRecord
 
 COLUMN_KEYS = ("id", "name", "phase", "kind", "active")
 SUBJECTS = ("once", "per_system", "per_device", "policy_set")
 APPROVERS = ("manager", "admin")
 VISIBILITIES = ("person_and_manager", "admin_only")
+PASS_RULES = ("all_applicable_current",)
+FIELD_TYPES = ("text", "date", "choice")
 # Upper bounds of the day, hour and device counts a dataset may set: a far-future due date or an
 # unbounded renewal would keep a test from ever failing.
 BOUNDS = {"every_days": 3660, "on_policy_change_days": 365, "days_after_start": 365,
@@ -63,6 +66,58 @@ class PeopleRequirementsLoader(BaseLoader):
                                       or not low <= value <= high):
                 label = key if section is None else f"{section}.{key}"
                 problems.append(f"{label} must be a whole number from {low} to {high}")
+        problems.extend(_type_problems(rules))
         if problems:
             raise SkipRecord("; ".join(problems))
         return None
+
+
+def _is_text_list(value) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) and item for item in value)
+
+
+def _type_problems(rules) -> list:
+    """The value-type problems of a rule document (every value the portal reads is checked)."""
+    problems = []
+    if rules.get("pass_rule", PASS_RULES[0]) not in PASS_RULES:
+        problems.append(f"pass_rule must be one of {', '.join(PASS_RULES)}")
+    if "statement" in rules and not isinstance(rules["statement"], str):
+        problems.append("statement must be text")
+    if "policy_slugs" in rules and not _is_text_list(rules["policy_slugs"]):
+        problems.append("policy_slugs must be a list of text values")
+    systems = rules.get("systems_by_role")
+    if isinstance(systems, dict) and not all(isinstance(role, str) and _is_text_list(items)
+                                             for role, items in systems.items()):
+        problems.append("systems_by_role must map each job role to a list of system names")
+    applies = rules.get("applies_to")
+    if isinstance(applies, dict):
+        if "job_roles" in applies and not _is_text_list(applies["job_roles"]):
+            problems.append("applies_to.job_roles must be a list of text values")
+        if "person_roles" in applies and not (_is_text_list(applies["person_roles"])
+                                              and set(applies["person_roles"]) <= set(PERSON_ROLES)):
+            problems.append(f"applies_to.person_roles must be a list of {', '.join(PERSON_ROLES)}")
+    fields = rules.get("fields")
+    if isinstance(fields, list):
+        for spec in fields:
+            if not isinstance(spec, dict):
+                continue
+            if not isinstance(spec.get("key"), str):
+                problems.append("fields[].key must be text")
+            if "label" in spec and not isinstance(spec["label"], str):
+                problems.append("fields[].label must be text")
+            if spec.get("type", "text") not in FIELD_TYPES:
+                problems.append(f"fields[].type must be one of {', '.join(FIELD_TYPES)}")
+            if "required" in spec and not isinstance(spec["required"], bool):
+                problems.append("fields[].required must be true or false")
+            if "choices" in spec and not _is_text_list(spec["choices"]):
+                problems.append("fields[].choices must be a list of text values")
+    selector = rules.get("test")
+    if isinstance(selector, dict):
+        if "control_id_short" in selector and not (isinstance(selector["control_id_short"], str)
+                                                   and selector["control_id_short"]):
+            problems.append("test.control_id_short must be text")
+        if "name" in selector and not isinstance(selector["name"], str):
+            problems.append("test.name must be text")
+        if "per_system" in selector and not isinstance(selector["per_system"], bool):
+            problems.append("test.per_system must be true or false")
+    return problems

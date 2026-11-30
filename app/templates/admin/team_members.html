@@ -3,7 +3,7 @@
 
 {% block content %}
 <h1>Team Members</h1>
-<p><a href="{{ url_for('admin.dashboard') }}">&larr; Back to Dashboard</a> &middot; <a href="{{ url_for('people.admin_people') }}">People compliance</a></p>
+<p><a href="{{ url_for('admin.dashboard') }}">&larr; Back to Dashboard</a> &middot; <a href="{{ url_for('people.admin_people') }}">People compliance</a> &middot; <a href="{{ url_for('admin.report_access') }}">Compliance report access keys</a></p>
 
 {% with messages = get_flashed_messages(with_categories=true) %}
 {% if messages %}
@@ -40,7 +40,6 @@
             <option value="human">Human</option>
             <option value="member">Member (self-service: own compliance items only)</option>
             <option value="agent">Agent</option>
-            <option value="client">Client (Report Viewer)</option>
         </select>
     </div>
     {% if show_people %}
@@ -73,7 +72,8 @@
         <label for="expires_at">Access Expires (optional)</label>
         <input type="date" id="expires_at" name="expires_at">
     </div>
-    <p class="text-muted">Human and member accounts are created by a human compliance admin only. Compliance admins are
+    <p class="text-muted">Human and member accounts are created by a human compliance admin only. Outside reviewers receive a
+        <a href="{{ url_for('admin.report_access') }}">compliance report access key</a>. Compliance admins are
         created with <code>python -m cli create-admin</code>.</p>
     <button type="submit">Create Member</button>
 </form>

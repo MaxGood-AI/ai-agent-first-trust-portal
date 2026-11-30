@@ -93,6 +93,7 @@ REVISION_LOCKS = {
     "023": (("team_members",), False),
     "024": (("team_members", "person_obligations", "person_submissions"), False),
     "025": (("team_members", "person_obligations", "person_submissions"), True),
+    "026": (("team_members", "person_obligations"), False),
 }
 
 

@@ -7,7 +7,7 @@ import pytest
 
 from app import create_app
 from app.config import TestConfig
-from app.models import Evidence, TestRecord, db
+from app.models import Evidence, PersonRequirement, TestRecord, db
 from app.services import people_rollup
 from app.services import people_service as service
 from tests.people_support import REQUIREMENTS, add_policy, add_tests, load_requirements, make_world, obligation
@@ -191,13 +191,16 @@ def test_two_requirements_can_feed_one_test_and_a_departed_person_drops_out(worl
     assert test.finding.startswith("0 of 6 applicable items current")
 
 
-def test_unsupported_pass_rule_is_ignored(world):
+def test_unsupported_pass_rule_is_refused_by_the_loader(world):
+    """A pushed requirement with an unknown pass rule is skipped; the stored rule stands, never a pass."""
     items = [dict(r, pass_rule="majority") if r["id"] == "nda" else r for r in REQUIREMENTS]
     load_requirements(items)
+    requirement = db.session.get(PersonRequirement, "nda")
+    assert requirement.rules.get("pass_rule", "all_applicable_current") == "all_applicable_current"
     test = db.session.get(TestRecord, "t-HR-A")
     test.execution_outcome = None
     db.session.commit()
     service.reconcile()
     db.session.commit()
     db.session.refresh(test)
-    assert test.execution_outcome is None
+    assert test.execution_outcome == "failure"

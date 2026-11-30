@@ -313,6 +313,120 @@ def _render_issued_key(member, message):
     )
 
 
+# --- Compliance report access keys ---
+
+
+def _parse_expiry(value):
+    """End of the given ``YYYY-MM-DD`` day (UTC); None for a blank value; ValueError when invalid or past."""
+    from datetime import datetime, timezone
+
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        expires_at = datetime.strptime(value, "%Y-%m-%d").replace(hour=23, minute=59, second=59, tzinfo=timezone.utc)
+    except ValueError:
+        raise ValueError("Invalid expiry date format.") from None
+    if expires_at < datetime.now(timezone.utc):
+        raise ValueError("The expiry date must not be in the past.")
+    return expires_at
+
+
+def _render_report_access(issued_member=None, issued_key=None, issued_message=None):
+    """Render the compliance report access keys page; a key is passed only in the issuing response."""
+    reviewers = [(member, team_service.report_access_status(member))
+                 for member in team_service.list_report_access_members()]
+    return render_template(
+        "admin/report_access.html",
+        reviewers=reviewers,
+        issued_member=issued_member,
+        issued_key=issued_key,
+        issued_message=issued_message,
+        login_url=url_for("admin.client_login", _external=True),
+    )
+
+
+@admin_bp.route("/report-access")
+@require_api_key
+@require_admin
+def report_access():
+    """Compliance report access keys: issue, list, revoke and re-issue reviewers' keys."""
+    return _render_report_access()
+
+
+@admin_bp.route("/report-access", methods=["POST"])
+@require_api_key
+@require_admin
+def report_access_issue():
+    """Issue a compliance report access key to a named reviewer (a ``client`` team member).
+
+    Any usable compliance admin (human or agent) may issue; the key is shown once, in this response only.
+    """
+    name = request.form.get("name", "").strip()
+    email = request.form.get("email", "").strip()
+    company = request.form.get("company", "").strip() or None
+    if not name or not email:
+        flash("Reviewer name and email are required.", "error")
+        return redirect(url_for("admin.report_access"))
+    try:
+        expires_at = _parse_expiry(request.form.get("expires_at"))
+        member = team_service.create_member(name, email, "client", company=company, expires_at=expires_at,
+                                            actor=g.current_team_member)
+    except team_service.AccountPermissionError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("admin.report_access")), 403
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("admin.report_access"))
+    return _render_report_access(member, member.issued_api_key,
+                                 f"Issued a compliance report access key to {member.name}.")
+
+
+@admin_bp.route("/report-access/<member_id>/revoke", methods=["POST"])
+@require_api_key
+@require_admin
+def report_access_revoke(member_id):
+    """Revoke a reviewer's compliance report access key; the reviewer's sessions end at once."""
+    try:
+        member = team_service.revoke_report_access_key(member_id, actor=g.current_team_member)
+    except team_service.AccountPermissionError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin.report_access")), 403
+    if member is None:
+        flash("Reviewer not found.", "error")
+    else:
+        flash(f"Revoked the compliance report access key of {member.name}.", "success")
+    return redirect(url_for("admin.report_access"))
+
+
+@admin_bp.route("/report-access/<member_id>/reissue", methods=["POST"])
+@require_api_key
+@require_admin
+def report_access_reissue(member_id):
+    """Issue a reviewer a new compliance report access key (shown once); the old key stops working.
+
+    An optional ``expires_at`` form field replaces the reviewer's expiry date.
+    """
+    try:
+        expires_at = _parse_expiry(request.form.get("expires_at"))
+        member = team_service.reissue_report_access_key(member_id, actor=g.current_team_member,
+                                                        expires_at=expires_at)
+    except team_service.AccountPermissionError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin.report_access")), 403
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin.report_access"))
+    if member is None:
+        flash("Reviewer not found.", "error")
+        return redirect(url_for("admin.report_access"))
+    return _render_report_access(member, member.issued_api_key,
+                                 f"Issued a new compliance report access key to {member.name}; "
+                                 "the previous key no longer works.")
+
+
 # --- Admin CRUD for core entities ---
 
 import uuid
@@ -603,13 +717,13 @@ def admin_settings_update():
 
 CLIENT_LOGIN_ERRORS = {
     "expired": "Your access has expired. Contact the organization for renewal.",
-    "forbidden": "Your access key does not grant access to that page.",
+    "forbidden": "Your compliance report access key does not grant access to that page.",
 }
 
 
 @admin_bp.route("/client-login", methods=["GET", "POST"])
 def client_login():
-    """Client login page — paste an access key to view the compliance report.
+    """Client login page — paste a compliance report access key to view the compliance report.
 
     ``?error=`` selects one of the fixed ``CLIENT_LOGIN_ERRORS`` messages; any
     other value is ignored.
@@ -628,7 +742,7 @@ def client_login():
 
     if not member or member.role != "client":
         return render_template("admin/client_login.html",
-                               error="Invalid access key"), 401
+                               error="Invalid compliance report access key"), 401
 
     if member.is_expired:
         return render_template("admin/client_login.html",
@@ -636,7 +750,7 @@ def client_login():
 
     if not consume_client_session(member):
         return render_template("admin/client_login.html",
-                               error="Too many sign-ins with this access key. Try again later."), 429
+                               error="Too many sign-ins with this compliance report access key. Try again later."), 429
 
     rate_limit.reset("client_login")
     login_session(member)

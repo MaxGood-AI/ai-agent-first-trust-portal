@@ -265,6 +265,62 @@ def regenerate_key(member_id, *, actor):
     return member
 
 
+def list_report_access_members():
+    """Every ``client`` member (a compliance report reviewer), newest first."""
+    return TeamMember.query.filter_by(role="client").order_by(TeamMember.created_at.desc()).all()
+
+
+def report_access_status(member):
+    """``revoked``, ``expired`` or ``active`` for a ``client`` member's compliance report access key.
+
+    A key is revoked when the member holds no usable key or is deactivated; an expired key is
+    one whose expiry date has passed.
+    """
+    if not member.is_active or not member.has_usable_key or member.key_rotation_required:
+        return "revoked"
+    return "expired" if member.is_expired else "active"
+
+
+def revoke_report_access_key(member_id, *, actor):
+    """Revoke a reviewer's compliance report access key; None when there is no such ``client`` member.
+
+    The stored digest is cleared, so the key opens nothing and every browser session of the
+    reviewer ends (the session fingerprint no longer matches). The reviewer row stays for the
+    record and can be re-issued a key with :func:`reissue_report_access_key`.
+    """
+    authorize_account_change(actor, role="client")
+    member = db.session.get(TeamMember, member_id)
+    if member is None or member.role != "client":
+        return None
+    member.set_key_digest(None)
+    member.key_rotation_required = True
+    member.session_epoch = (member.session_epoch or 0) + 1
+    db.session.commit()
+    return member
+
+
+def reissue_report_access_key(member_id, *, actor, expires_at=None):
+    """Issue a reviewer a new compliance report access key (returned once); None when there is no such
+    ``client`` member.
+
+    The previous key stops working. A deactivated reviewer is reactivated. ``expires_at`` replaces the
+    expiry when given; None keeps it.
+    """
+    authorize_account_change(actor, role="client")
+    member = db.session.get(TeamMember, member_id)
+    if member is None or member.role != "client":
+        return None
+    api_key = generate_api_key()
+    member.set_key_digest(hash_api_key(api_key))
+    member.key_rotation_required = False
+    member.is_active = True
+    if expires_at is not None:
+        member.expires_at = expires_at
+    db.session.commit()
+    member.issued_api_key = api_key
+    return member
+
+
 def revoke_member_keys() -> int:
     """Revoke the API key of every ``member`` account and end their sessions; returns how many.
 

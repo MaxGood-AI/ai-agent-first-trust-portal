@@ -300,12 +300,13 @@ def test_dashboard_has_all_quick_action_links(client, admin_member):
     assert b"settings" in resp.data.lower()
 
 
-def test_team_page_has_client_role_option(client, admin_member):
-    """Team member creation form must include 'client' role option."""
+def test_team_page_links_to_report_access_keys(client, admin_member):
+    """Reviewers' keys are issued on the compliance report access keys page, linked from Team Members."""
     resp = client.get("/admin/team",
                       headers={"X-API-Key": admin_member.issued_api_key})
     assert resp.status_code == 200
-    assert b'value="client"' in resp.data
+    assert b'value="client"' not in resp.data
+    assert b'href="/admin/report-access"' in resp.data
 
 
 def test_footer_has_legal_link(client):

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Compliance Report Access Keys{% endblock %}
+
+{% block content %}
+<h1>Compliance Report Access Keys</h1>
+<p><a href="{{ url_for('admin.dashboard') }}">&larr; Back to Dashboard</a></p>
+<p>A compliance report access key lets an outside security reviewer read the detailed compliance report, and
+    nothing else. Issue one key per named reviewer, with an expiry date.</p>
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}
+<div class="flash-messages">
+    {% for category, message in messages %}
+    <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
+</div>
+{% endif %}
+{% endwith %}
+
+{% if issued_key %}
+<div class="flash success issued-key">
+    <p>{{ issued_message }}</p>
+    <p>Compliance report access key for <strong>{{ issued_member.name }}</strong> &mdash; copy it now; it is shown only once and is stored only as a hash:</p>
+    <p><code class="issued-key-value">{{ issued_key }}</code></p>
+    <p>Send the reviewer this key and the sign-in link <code>{{ login_url }}</code>. The reviewer pastes the key
+        there to open the report{% if issued_member.expires_at %}; it works until
+        {{ issued_member.expires_at.strftime('%Y-%m-%d') }}{% endif %}.</p>
+</div>
+{% endif %}
+
+<h2>Issue a compliance report access key</h2>
+<form method="POST" action="{{ url_for('admin.report_access_issue') }}" class="team-form">
+    {{ csrf_field() }}
+    <div class="form-row">
+        <label for="name">Reviewer name</label>
+        <input type="text" id="name" name="name" required placeholder="e.g. Jane Smith">
+    </div>
+    <div class="form-row">
+        <label for="email">Reviewer email</label>
+        <input type="email" id="email" name="email" required placeholder="e.g. jane@example.com">
+    </div>
+    <div class="form-row">
+        <label for="company">Company</label>
+        <input type="text" id="company" name="company" placeholder="e.g. Acme Corp">
+    </div>
+    <div class="form-row">
+        <label for="expires_at">Key expires on</label>
+        <input type="date" id="expires_at" name="expires_at">
+    </div>
+    <p class="text-muted">Leave the expiry date empty for a key that does not expire.</p>
+    <button type="submit">Issue Key</button>
+</form>
+
+<h2>Issued keys</h2>
+{% if reviewers %}
+<table class="data-table">
+    <thead>
+        <tr>
+            <th>Reviewer</th>
+            <th>Email</th>
+            <th>Company</th>
+            <th>Expires</th>
+            <th>Status</th>
+            <th>Actions</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for member, status in reviewers %}
+        <tr class="{{ 'inactive' if status != 'active' }}">
+            <td>{{ member.name }}</td>
+            <td>{{ member.email }}</td>
+            <td>{{ member.company or '' }}</td>
+            <td>{{ member.expires_at.strftime('%Y-%m-%d') if member.expires_at else 'Never' }}</td>
+            <td>{{ status|capitalize }}</td>
+            <td>
+                <form method="POST" action="{{ url_for('admin.report_access_reissue', member_id=member.id) }}" style="display:inline">
+                    {{ csrf_field() }}
+                    <input type="date" name="expires_at" aria-label="New expiry date for {{ member.name }} (optional)">
+                    <button type="submit" class="btn-small">Re-issue Key</button>
+                </form>
+                {% if status != 'revoked' %}
+                <form method="POST" action="{{ url_for('admin.report_access_revoke', member_id=member.id) }}" style="display:inline">
+                    {{ csrf_field() }}
+                    <button type="submit" class="btn-small btn-danger">Revoke Key</button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p>No compliance report access key has been issued.</p>
+{% endif %}
+{% endblock %}

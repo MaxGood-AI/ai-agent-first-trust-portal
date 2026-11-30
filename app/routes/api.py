@@ -12,6 +12,7 @@ from app.models import (
     DecisionLogEntry, System, Vendor, TeamMember, AuditLog,
 )
 from app.auth import require_admin, require_api_key, require_team, require_writer
+from app.services import people_rollup
 from app.services.audit_chain import AuditChainError, redact_values, verify_chain
 from app.services.test_execution import apply_outcome
 
@@ -1564,8 +1565,11 @@ def _create_evidence_items(items, test_record_id):
 def _apply_execution(test, data):
     """Apply execution result fields to a TestRecord.
 
-    Returns error_message or None on success.
+    Returns error_message or None on success. A test the per-person rollup owns
+    (``people_rollup.owns``) takes no execution result from the API.
     """
+    if people_rollup.owns(test):
+        return people_rollup.OWNED_MESSAGE
     outcome = data.get("outcome")
     if not outcome:
         return "Missing required field: outcome"
@@ -1665,6 +1669,8 @@ def record_execution(test_id):
         description: Missing or invalid API key
       404:
         description: Test record not found
+      409:
+        description: The test is computed from the per-person compliance items; only the rollup records its result
     """
     test = db.session.get(TestRecord, test_id)
     if not test:
@@ -1676,7 +1682,7 @@ def record_execution(test_id):
 
     err = _apply_execution(test, data)
     if err:
-        return jsonify({"error": err}), 400
+        return jsonify({"error": err}), 409 if err == people_rollup.OWNED_MESSAGE else 400
 
     db.session.commit()
 
