@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "people/_items.html" import queue_table %}
+{% block title %}People compliance{% endblock %}
+
+{% block content %}
+<h1>People compliance</h1>
+<p><a href="{{ url_for('admin.dashboard') }}">&larr; Back to Dashboard</a> &middot;
+    <a href="{{ url_for('admin.team_management') }}">Team members</a> &middot;
+    <a href="{{ url_for('people_api.export_people') }}">Export CSV</a></p>
+{% include "admin/_flash.html" %}
+
+{% if requirements == 0 %}
+<p class="help-text warning-text">No requirements are loaded. Add <code>people-requirements.json</code> to the evidence repository and sync it.</p>
+{% endif %}
+
+<p id="people-totals">{{ matrix.totals.total }} item(s): {{ matrix.totals.satisfied }} satisfied, {{ matrix.totals.pending_review }} awaiting review,
+    {{ matrix.totals.open }} open, {{ matrix.totals.overdue }} overdue.</p>
+<form method="POST" action="{{ url_for('people.admin_reconcile') }}" class="inline-form">
+    {{ csrf_field() }}
+    <button type="submit" class="btn-small">Reconcile now</button>
+</form>
+
+<h2>Review queue</h2>
+{{ queue_table(queue, url_for('people.admin_people')) }}
+
+<h2>Matrix</h2>
+<div style="overflow-x: auto;">
+<table class="data-table">
+    <thead>
+        <tr><th>Person</th>
+            {% for requirement in matrix.requirements.values() %}<th>{{ requirement.name }}</th>{% endfor %}
+        </tr>
+    </thead>
+    <tbody>
+    {% for person in matrix.people %}
+    <tr class="{{ 'inactive' if not person.is_active }}">
+        <td><a href="{{ url_for('people.person', person_id=person.id) }}">{{ person.name }}</a><br>
+            <span class="text-muted">{{ person.job_role or 'no job role' }}</span></td>
+        {% for requirement in matrix.requirements.values() %}
+        <td>
+            {% for item in matrix.cells.get(person.id, {}).get(requirement.id, []) %}
+            <span class="status {{ 'status-err' if item.overdue else {'satisfied': 'status-ok', 'pending_review': 'status-warn', 'rejected': 'status-err', 'expired': 'status-err'}.get(item.status, 'status-muted') }}"
+                  title="{{ item.subject_key }}">{{ item.status.replace('_', ' ') }}{% if item.self_attested %} *{% endif %}</span>
+            {% endfor %}
+        </td>
+        {% endfor %}
+    </tr>
+    {% else %}
+    <tr><td colspan="{{ matrix.requirements|length + 1 }}">No people yet. Add members under Team members.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+<p class="text-muted">* approved by its submitter: no other person could review it.</p>
+{% endblock %}

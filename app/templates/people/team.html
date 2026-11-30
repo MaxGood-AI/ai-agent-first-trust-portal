@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "people/_items.html" import queue_table %}
+{% block title %}Team compliance{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center;">
+    <h1>Team compliance</h1>
+    <form method="POST" action="{{ url_for('people.logout') }}" class="inline-form">
+        {{ csrf_field() }}
+        <button type="submit" class="link-button">Sign out</button>
+    </form>
+</div>
+{% include "admin/_flash.html" %}
+<p><a href="{{ url_for('people.me') }}">My items</a>{% if is_admin %} &middot; <a href="{{ url_for('people.admin_people') }}">All people</a>{% endif %}</p>
+
+<h2>Review queue</h2>
+{{ queue_table(queue, url_for('people.team')) }}
+
+<h2>{{ 'People' if is_admin else 'Direct reports' }}</h2>
+<table class="data-table">
+    <thead><tr><th>Name</th><th>Job role</th><th>Satisfied</th><th>Awaiting review</th><th>Open</th><th>Expired or rejected</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+    <tr>
+        <td><a href="{{ url_for('people.person', person_id=row.person.id) }}">{{ row.person.name }}</a></td>
+        <td>{{ row.person.job_role or '' }}</td>
+        <td>{{ row.counts.get('satisfied', 0) }}</td>
+        <td>{{ row.counts.get('pending_review', 0) }}</td>
+        <td>{{ row.counts.get('open', 0) }}</td>
+        <td>{{ row.counts.get('expired', 0) + row.counts.get('rejected', 0) }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6">No people report to you.</td></tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

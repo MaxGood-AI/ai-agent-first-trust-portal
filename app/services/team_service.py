@@ -32,10 +32,18 @@ class LastAdminError(ValueError):
     """The change would leave the portal without a usable compliance admin."""
 
 
-def create_member(name, email, role, is_compliance_admin=False, company=None, expires_at=None):
-    """Create a new team member and issue its API key (returned once)."""
+def create_member(name, email, role, is_compliance_admin=False, company=None, expires_at=None,
+                  person=None):
+    """Create a new team member and issue its API key (returned once).
+
+    ``person`` (a dict) sets the per-person fields (``job_role``, ``manager_id``, ``start_date``,
+    ``end_date``, ``systems``); a ``member`` is never a compliance admin. Raises ValueError
+    (``PeopleError`` for an invalid person field) and creates nothing on invalid input.
+    """
     if role not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
+    if role == "member" and is_compliance_admin:
+        raise ValueError("a member cannot be a compliance admin")
     api_key = generate_api_key()
     member = TeamMember(
         id=str(uuid.uuid4()),
@@ -47,6 +55,10 @@ def create_member(name, email, role, is_compliance_admin=False, company=None, ex
         company=company,
         expires_at=expires_at,
     )
+    if person:
+        from app.services import people_service
+
+        people_service.apply_person_fields(member, person, partial=False)
     db.session.add(member)
     db.session.commit()
     member.issued_api_key = api_key

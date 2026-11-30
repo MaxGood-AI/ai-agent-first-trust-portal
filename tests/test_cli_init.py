@@ -1314,12 +1314,13 @@ def test_import_cmd_json_output(app, data_dir, monkeypatch, capsys):
                {"scan_id": "s", "findings": [{"severity": "HIGH", "summary": "x"}]})
     monkeypatch.setattr("app.create_app", lambda: app)
 
-    # By default: the six authored datasets only.
+    # By default: the seven authored datasets only.
     status = import_cmd.run(_parse_import_args(["import", "--data-dir", str(data_dir), "--json"]))
     captured = capsys.readouterr()
     assert status == 0
     summary = json.loads(captured.out)
-    assert set(summary["datasets"]) == {"controls", "systems", "tests", "policies", "vendors", "risk-register"}
+    assert set(summary["datasets"]) == {"controls", "systems", "tests", "policies", "vendors", "risk-register",
+                                        "people-requirements"}
     assert summary["datasets"]["controls"]["created"] == 1
     assert summary["decision_logs"]["created"] == 0
     assert summary["dry_run"] is False

@@ -64,6 +64,11 @@ ROUTE_BODY_LIMITS = {
     "api.batch_submit_evidence": 32 * MiB,
     "crud.create_evidence": 32 * MiB,
     "crud.update_evidence": 32 * MiB,
+    # Per-person compliance evidence: a file of at most 10 MiB, as multipart or base64 in JSON.
+    "people_api.me_submit": 16 * MiB,
+    "people_api.submit_for_person": 16 * MiB,
+    "people.me_submit": 16 * MiB,
+    "people.person_submit": 16 * MiB,
 }
 
 MAX_JSON_DEPTH = 32

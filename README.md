@@ -51,7 +51,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v ~/compliance:/out trust-portal:tes
 ```
 
 - `~/compliance/governance` holds `policies/*.md` (the ten policy templates), `CLAUDE.md` and `AGENTS.md` (from `templates/governance/`), `README.md`, `infrastructure/` and `agent-config/`.
-- `~/compliance/evidence` holds the layout of [docs/evidence-repo-spec.md](docs/evidence-repo-spec.md): the six authored datasets (empty, and a `policy-index.json` entry for every policy, status `draft`) and `evidence/artifacts/decisions/` for hand-authored decision records. Machine-produced evidence (decision logs, pentest evidence, reviews, reports, generated artifacts) goes to the [evidence store](#evidence-store), not to this repository.
+- `~/compliance/evidence` holds the layout of [docs/evidence-repo-spec.md](docs/evidence-repo-spec.md): the seven authored datasets (empty, and a `policy-index.json` entry for every policy, status `draft`) and `evidence/artifacts/decisions/` for hand-authored decision records. Machine-produced evidence (decision logs, pentest evidence, reviews, reports, generated artifacts) goes to the [evidence store](#evidence-store), not to this repository.
 
 Create two empty repositories on your git host (CodeCommit: `aws codecommit create-repository --region <region> --repository-name <repository-name>`), then push each directory:
 
@@ -265,11 +265,11 @@ The CodeCommit provider calls only `GetBranch`, `GetCommit`, `GetDifferences`, `
 |---|---|---|
 | governance | `policies/**/*.md` | `policy` |
 | governance | `CLAUDE.md`, `AGENTS.md`, `README.md`, `infrastructure/**`, `agent-config/**` | `governance_document` |
-| evidence | `controls.json`, `systems.json`, `tests.json`, `policy-index.json`, `vendors.json`, `risk-register.json`, `evidence/evidence-index.json` | `dataset:<name>` |
+| evidence | `controls.json`, `systems.json`, `tests.json`, `policy-index.json`, `vendors.json`, `risk-register.json`, `people-requirements.json`, `evidence/evidence-index.json` | `dataset:<name>` |
 | evidence | `pentest-evidence/layer*/*.json` | `dataset:pentest-findings` |
 | evidence | `decision-logs/*.jsonl`, `decision-logs/*.jsonl.manifest.json` | `decision_log` |
 
-A source's `path_mappings` (a list of `{"pattern", "kind"}`; `--mappings-file` on `git-source add` / `update`) replaces the defaults of its role. The [evidence store](#evidence-store) imports pentest evidence and decision logs alongside every git source, its pentest findings in its own namespace. An evidence source whose repository leaves those kinds to the store maps only the six authored datasets:
+A source's `path_mappings` (a list of `{"pattern", "kind"}`; `--mappings-file` on `git-source add` / `update`) replaces the defaults of its role. The [evidence store](#evidence-store) imports pentest evidence and decision logs alongside every git source, its pentest findings in its own namespace. An evidence source whose repository leaves those kinds to the store maps only the seven authored datasets:
 
 ```json
 [
@@ -278,13 +278,14 @@ A source's `path_mappings` (a list of `{"pattern", "kind"}`; `--mappings-file` o
   {"pattern": "tests.json", "kind": "dataset:tests"},
   {"pattern": "policy-index.json", "kind": "dataset:policies"},
   {"pattern": "vendors.json", "kind": "dataset:vendors"},
-  {"pattern": "risk-register.json", "kind": "dataset:risk-register"}
+  {"pattern": "risk-register.json", "kind": "dataset:risk-register"},
+  {"pattern": "people-requirements.json", "kind": "dataset:people-requirements"}
 ]
 ```
 
 Its next sync marks the files it read under the other mappings deleted: the source's pentest findings of those files are removed (a store version recorded as their `duplicate` is imported by the store's next sync), and its evidence records and decision-log versions are kept.
 
-`audit-verify --decision-logs --against-repo` holds every repository-import transcript version to the source's decision-log mapping, so a source whose repository supplied decision logs keeps the two decision-log mappings after the six dataset mappings.
+`audit-verify --decision-logs --against-repo` holds every repository-import transcript version to the source's decision-log mapping, so a source whose repository supplied decision logs keeps the two decision-log mappings after the seven dataset mappings.
 
 **A sync** resolves the branch head and ends as `unchanged` when it equals the last synced commit. Otherwise it diffs the last synced commit against head (the first sync compares the full tree blob by blob with the files already stored), reads only the changed mapped files, and processes them in dependency order, one transaction per file, so an interrupted sync resumes where it stopped:
 
@@ -311,7 +312,7 @@ A local checkout goes through the same engine with `python -m cli import --data-
 
 | Path | Imported |
 |---|---|
-| `controls.json`, `systems.json`, `tests.json`, `policy-index.json`, `vendors.json`, `risk-register.json` | by default |
+| `controls.json`, `systems.json`, `tests.json`, `policy-index.json`, `vendors.json`, `risk-register.json`, `people-requirements.json` | by default |
 | `evidence/evidence-index.json` | with `--dataset evidence` |
 | `pentest-evidence/layer<N>/*.json` | with `--dataset pentest-findings` |
 | `decision-logs/*.jsonl` (and `.meta.json` sidecars, chunked manifests) | with `--decision-logs` |
@@ -395,13 +396,25 @@ Outbound HTTP from collectors and the GitHub provider goes through `app/services
 
 - Every team member has one API key, sent as `X-API-Key: <key>` or `Authorization: Bearer <key>`. Keys are stored as SHA-256 digests and shown once, when created or regenerated. When an API-key header is present, only that key authenticates the request (a blank or invalid key is a 401, never a fall-back to the session cookie).
 - In a browser, a member signs in once with the key (`/admin/login`; clients at `/admin/client-login`). The session cookie holds only the member id and a fingerprint of the current key, so regenerating the key or deactivating the member ends every session. A session ends 12 hours after sign-in, whatever the activity.
-- Roles: `human` and `agent` read and write compliance data. `client` (external reviewers, with an optional expiry) is read-only and limited to the data of the client report: in the API, GET on compliance score, compliance journey, the controls list, gaps, portal settings, systems, vendors and approved policies; every other route answers 403 (drafts are 404). Compliance admins additionally use `/admin/*` and the admin-only API routes (settings updates, collectors, git sources, the evidence store's sync and verification, document links). Evidence documents are for `human` and `agent` members only.
+- Roles: `human` and `agent` read and write compliance data. `member` (a self-service person) is default-deny like `client`: its key reaches only the person's own items under `/api/me/*` and the `/me` page, and no other compliance data. `client` (external reviewers, with an optional expiry) is read-only and limited to the data of the client report: in the API, GET on compliance score, compliance journey, the controls list, gaps, portal settings, systems, vendors and approved policies; every other route answers 403 (drafts are 404). Compliance admins additionally use `/admin/*` and the admin-only API routes (settings updates, collectors, git sources, the evidence store's sync and verification, document links). Evidence documents are for `human` and `agent` members only.
 - Public without a key: the published trust pages, `/api/health`, `/api/docs/`, `/api/openapi.json`, and `/setup` / `POST /api/setup` while no active admin holds an API key (the token goes in the `Authorization` header and is checked before the body is read; a token also sent in the body is a 400; creating the admin is atomic).
 - **Fonts:** Admin > **Portal Settings** > Fonts (or `PUT /api/settings` with `{"heading_font": "...", "text_font": "..."}`, `null` or a blank form field restoring the default) sets the font of headings and of text on every page, including `/api/docs/`. A value is a plain CSS `font-family` list of at most 300 characters: comma-separated families, each an unquoted name (words of letters, digits and hyphens), a quoted name (letters, digits, spaces and hyphens) or a generic family such as `serif`. Anything else is refused with 400, so a setting cannot carry other CSS. The default is `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`. Fonts come from the visitor's system; the CSP allows no other origin. Every change is audited.
 - **Public sections:** Admin > **Portal Settings** (or `PUT /api/settings` with `{"public_sections": [...]}`, `null` restoring the default) chooses which public pages are published: `overview`, `status`, `controls`, `policies` (approved only), `systems`, `vendors`, `risks`, `ai_transparency`, `legal`. By default every section but `risks` is published, so the risk register stays private until an admin publishes it. An unpublished section answers 404 and leaves the navigation; control names appear on the status and policy pages only while `controls` is published (otherwise `/status` shows category totals); every change is audited.
-- Login, client-login and setup attempts are limited to 10 per client IP per 15 minutes, across every process: each attempt consumes one unit of a shared counter through a single atomic upsert, so concurrent attempts cannot exceed the budget; a successful sign-in clears it. A `client` member additionally starts at most 10 browser sessions per 15 minutes, counted per member whatever the IP and not cleared by signing in (429 beyond), so repeated sign-ins and logouts cannot flood the audit log.
+- A `human` or `member` signs in to the people pages (`/me`, `/team`) at `/people/login` with the same key. Login, client-login and setup attempts are limited to 10 per client IP per 15 minutes, across every process: each attempt consumes one unit of a shared counter through a single atomic upsert, so concurrent attempts cannot exceed the budget; a successful sign-in clears it. A `client` member additionally starts at most 10 browser sessions per 15 minutes, counted per member whatever the IP and not cleared by signing in (429 beyond), so repeated sign-ins and logouts cannot flood the audit log.
 - **Logout** ends the session everywhere: it increments the member's session epoch (audited), and every session issued under an earlier epoch, including a copied cookie, is rejected.
 - The portal always keeps a durable admin: an active compliance admin holding a usable key, without an expiry or with one more than 30 days away. Deactivating an admin is refused unless another durable admin remains; an admin whose access ends within 30 days does not count.
+
+### People compliance
+
+The portal tracks what each person must do for SOC 2: sign a confidentiality agreement, acknowledge the approved policies, complete orientation, turn on MFA for each system, keep a compliant device, and have the checks the policies require.
+
+- **People** are team members of role `human` or `member`, placed by `job_role`, `manager_id`, `start_date`, `end_date` and `systems` (Admin > Team Members, Admin > People Compliance, or `POST /api/people` and `PUT /api/people/<id>`). The roster lives only in the portal database. A `member` is a self-service person whose key reaches only that person's own items; a `human` also reads and writes compliance data. A compliance admin is a `human`. A manager is a `human` whom people name as `manager_id`; agents and clients hold no items.
+- **Requirements** come from `people-requirements.json` in the evidence repository ([docs/evidence-repo-spec.md](docs/evidence-repo-spec.md#people-requirements)): what to do, for which job roles, once, per system, per device or as one acknowledgement of every approved policy, how long a submission stays valid, who approves it and which test it feeds. The portal ships no requirements; `python -m cli scaffold` writes an empty file.
+- **Items** (one requirement for one person and subject) are created and closed by a reconcile: after a person changes, a submission or review, a sync of `people-requirements.json`, `tests.json` or the policies, `POST /api/people/reconcile`, the Admin button, or `python -m cli people-reconcile` (schedule it daily so lapsed items fail their tests). Freshness is computed from dates when an item is shown.
+- **Who can do what:** a person sees and submits their own items; a manager also sees and submits for direct reports and approves their submissions; a compliance admin does everything, including the items only an admin may see (`visibility: admin_only`, for example background-check records) and the roster. Nobody approves their own submission. When nobody else can review a submission (the submitter is the only compliance admin, or the person's top manager) it is approved at once and flagged `self_attested`. `member` and `human` keys sign in to `/me` and `/team` at `/people/login`.
+- **Submissions** are append-only and keep the SHA-256 of the exact statement accepted, the answers, an optional link or file (PNG, JPEG, GIF, WebP, PDF or text, at most 10 MiB), the reviewer and the validity end. File contents appear in the audit log as digests only; downloads are logged and limited to the person, their manager and admins. Personnel data appears on no public page and is never served to `client` keys.
+- **Tests:** a requirement with a `test` selector rolls its items up into the `self_assessment` tests of that control: success while no applicable item is overdue, failure when one is past due. A test's finding and the summary evidence row carry counts only ("4 of 5 applicable items current (1 self-attested); 1 overdue"). The result is written only when it changes.
+- **Retention:** personnel records are kept while the person is engaged and for the retention period the organisation's data retention policy sets; they stay in the portal database and in its backups.
 
 ### Audit log
 
@@ -420,10 +433,10 @@ Outbound HTTP from collectors and the GitHub provider goes through `app/services
 
 ### Web security
 
-- Content Security Policy without inline scripts (the Swagger UI pages allow its inline bootstrap), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a strict referrer policy, and HSTS in production; `/admin`, `/setup` and `/api/` responses are `Cache-Control: no-store`.
+- Content Security Policy without inline scripts (the Swagger UI pages allow its inline bootstrap), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a strict referrer policy, and HSTS in production; `/admin`, `/setup`, `/api/`, `/me`, `/team` and `/people` responses are `Cache-Control: no-store`.
 - Session cookie `HttpOnly`, `SameSite=Lax`, `Secure` in production.
 - Cookie-authenticated POST, PUT, PATCH and DELETE requests carry a CSRF token; a request is exempt only when its API-key header authenticates. Public pages set no cookie.
-- **Request limits** (`app/request_limits.py`): a request body is at most 1 MiB, except on the routes that take large bodies from an authenticated member: `POST /api/decision-log/upload` 32 MiB, `POST /api/audit-log/verify` 8 MiB, and the evidence routes that carry files (`POST /admin/evidence/upload`, `POST /api/tests/<id>/record-execution`, `POST /api/tests/batch-record-execution`, `POST /api/evidence/batch-submit`, `POST /api/evidence`, `PUT /api/evidence/<id>`) 32 MiB. An anonymous request is held to 1 MiB on every route, and the limit is in force before the CSRF check or any other hook reads the body. A body over its limit, with or without a Content-Length, answers 413 and is never truncated. Urlencoded forms are at most 500,000 bytes and 1,000 fields; a multipart text field is at most 500,000 bytes and a form at most 1,000 parts (413). A JSON body nested deeper than 32 levels answers 400 and one with more than 200,000 values 413, checked before it is parsed.
+- **Request limits** (`app/request_limits.py`): a request body is at most 1 MiB, except on the routes that take large bodies from an authenticated member: `POST /api/decision-log/upload` 32 MiB, `POST /api/audit-log/verify` 8 MiB, and the evidence routes that carry files (`POST /admin/evidence/upload`, `POST /api/tests/<id>/record-execution`, `POST /api/tests/batch-record-execution`, `POST /api/evidence/batch-submit`, `POST /api/evidence`, `PUT /api/evidence/<id>`) 32 MiB; the per-person submission routes (`POST /api/me/obligations/<id>/submissions`, `POST /api/people/<id>/obligations/<id>/submissions`, and the `/me` and `/team` forms) 16 MiB. An anonymous request is held to 1 MiB on every route, and the limit is in force before the CSRF check or any other hook reads the body. A body over its limit, with or without a Content-Length, answers 413 and is never truncated. Urlencoded forms are at most 500,000 bytes and 1,000 fields; a multipart text field is at most 500,000 bytes and a form at most 1,000 parts (413). A JSON body nested deeper than 32 levels answers 400 and one with more than 200,000 values 413, checked before it is parsed.
 - `X-Forwarded-For` and `X-Forwarded-Proto` are trusted for `TRUSTED_PROXY_HOPS` proxies; `X-Forwarded-Host` and `X-Forwarded-Port` are not.
 - Redirect targets after sign-in are same-site paths of visible ASCII characters only.
 - URL fields (evidence links, vendor URLs, settings URLs) accept `http` and `https` only, and templates render any other stored scheme as `#`.
@@ -471,6 +484,24 @@ Interactive documentation is served at `/api/docs/` (Swagger UI) and the OpenAPI
 | `/api/evidence-documents/<id>/content` | GET | human, agent | The document's bytes from its exact store version, only when its SHA-256 matches |
 | `/api/evidence-documents/<id>/links` | POST | admin | Link the document to a control or a test (`{"control_id"}` or `{"test_id"}`) |
 | `/api/evidence-documents/<id>/links/<link_id>` | DELETE | admin | Remove a link |
+| `/api/me/obligations` | GET | human, member | The caller's own compliance items with live status |
+| `/api/me/obligations/<id>/submissions` | POST | human, member | Submit evidence for an own item (JSON, or multipart with a file of at most 10 MiB) |
+| `/api/me/submissions/<id>/file` | GET | human, member | Download a file the caller submitted |
+| `/api/me/devices` | GET / POST | human, member | List or add the caller's devices |
+| `/api/people` | GET | human | The people the caller may see: everyone for an admin, direct reports for a manager |
+| `/api/people` | POST | admin | Add a person (`human` or `member`) and issue the API key, shown once |
+| `/api/people/<id>` | PUT | admin | Update job role, manager, dates and systems |
+| `/api/people/<id>/api-key` | POST | admin | Issue a new API key (shown once) |
+| `/api/people/<id>/obligations` | GET | human | A person's items (the person's manager or an admin) |
+| `/api/people/<id>/obligations/<oid>/submissions` | POST | human | Submit for a person's item (manager or admin) |
+| `/api/people/<id>/devices` | POST | human | Add a device for a person (manager or admin) |
+| `/api/submissions/<id>/file` | GET | human | Download a submission's file (the person's manager or an admin) |
+| `/api/submissions/<id>/review` | POST | human | Approve or reject a pending submission (never its submitter) |
+| `/api/people/review-queue` | GET | human | Pending submissions the caller may review |
+| `/api/people/compliance` | GET | human | Matrix of people by requirement with statuses and totals |
+| `/api/people/requirements` | GET | admin | The imported requirements and their rules |
+| `/api/people/reconcile` | POST | admin | Recompute every person's items and roll the tests up |
+| `/api/people/export` | GET | admin | CSV of every item's status for an auditor (no files, no free-text answers) |
 
 CRUD endpoints (GET, POST, PUT, DELETE) exist for `/api/controls`, `/api/tests`, `/api/evidence`, `/api/policies`, `/api/systems`, `/api/vendors`, `/api/risks` and `/api/pentest-findings`; reads take any key, writes a `human` or `agent` key. The server assigns every pentest finding's id: a `POST /api/pentest-findings` that names an `id` answers 400. The evidence store's pentest findings (`source_file` `evidence-store:<path>`) are immutable: writes to them, and writes that would place a finding there, answer 409.
 
@@ -482,8 +513,8 @@ Every command writes its log lines to stderr; stdout carries only the command's 
 
 | Command | Purpose |
 |---|---|
-| `import --data-dir DIR [--dry-run] [--dataset NAME] [--decision-logs] [--json]` | Import an evidence-repository checkout - the six authored datasets, or exactly the datasets named, then with `--decision-logs` its decision logs - writing only differences |
-| `init --data-dir DIR [--dry-run] [-v]` | Import the six authored datasets of a checkout |
+| `import --data-dir DIR [--dry-run] [--dataset NAME] [--decision-logs] [--json]` | Import an evidence-repository checkout - the seven authored datasets, or exactly the datasets named, then with `--decision-logs` its decision logs - writing only differences |
+| `init --data-dir DIR [--dry-run] [-v]` | Import the seven authored datasets of a checkout |
 | `export --output-dir DIR [--include-audit-log] [--git-commit] [--git-push]` | Export the compliance data to JSON files |
 | `create-admin --name NAME --email EMAIL --key-file PATH` | Create a compliance admin; its API key is written only to `PATH` (a new file, mode 0600, never inside a git working tree) and the command prints only the path |
 | `regenerate-key --member ID_OR_EMAIL --key-file PATH` | Issue a new API key for a member, written only to `PATH` like `create-admin` (the previous key stops working) |
@@ -493,6 +524,7 @@ Every command writes its log lines to stderr; stdout carries only the command's 
 | `audit-anchor --manifest KEY [--bucket B] [--note TEXT]` | Start an empty audit log from a verified archive manifest, as the owner role (`DATABASE_OWNER_*`), arm the witness, then publish the chain head |
 | `audit-witness-arm [--note TEXT]` | Arm the audit witness as the owner role (`DATABASE_OWNER_*`; audited), then publish the chain head |
 | `audit-publish-head` | Publish the audit chain head to `AUDIT_WITNESS_BUCKET` now (exit 2 when the witness is disabled, unconfigured or not armed) |
+| `people-reconcile` | Recompute every person's compliance items from the roster and the requirements and roll the tests up (writes only differences) |
 | `run-jobs` | Execute queued collector runs, git syncs and evidence-store syncs in this process |
 | `evidence-store status [--json]` | Show the evidence store's bucket, recorded versions, documents and latest sync |
 | `evidence-store sync [--wait]` | Queue an evidence-store sync (`--wait` runs it in this process and prints the run; exit 2 when not configured) |

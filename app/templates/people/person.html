@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "people/_items.html" import item_card, queue_table %}
+{% block title %}{{ person.name }}{% endblock %}
+
+{% block content %}
+<h1>{{ person.name }}</h1>
+{% include "admin/_flash.html" %}
+<p><a href="{{ url_for('people.team') }}">&larr; Team</a>{% if scope.manage %} &middot; <a href="{{ url_for('people.admin_people') }}">All people</a>{% endif %}</p>
+<p class="lede">{{ person.email }} &middot; {{ person.role }}{% if person.job_role %} &middot; {{ person.job_role }}{% endif %}
+    {% if person.start_date %} &middot; started {{ person.start_date.isoformat() }}{% endif %}
+    {% if person.end_date %} &middot; ends {{ person.end_date.isoformat() }}{% endif %}</p>
+
+{% if issued_key %}
+<div class="flash success issued-key">
+    <p>API key for <strong>{{ person.name }}</strong> &mdash; copy it now; it is shown only once and is stored only as a hash. The previous key no longer works.</p>
+    <p><code class="issued-key-value">{{ issued_key }}</code></p>
+</div>
+{% endif %}
+
+{% if queue %}
+<h2>Waiting for your review</h2>
+{{ queue_table(queue, url_for('people.person', person_id=person.id)) }}
+{% endif %}
+
+<h2>Items</h2>
+{% for item in items %}
+{{ item_card(item, url_for('people.person_submit', person_id=person.id, obligation_id=item.id), 'people.person_file') }}
+{% else %}
+<p>No items yet.</p>
+{% endfor %}
+
+<h2>Add a device</h2>
+<form method="POST" action="{{ url_for('people.person_device', person_id=person.id) }}" class="team-form">
+    {{ csrf_field() }}
+    <div class="form-row">
+        <label for="device-label">Device name</label>
+        <input type="text" id="device-label" name="label" required maxlength="80">
+    </div>
+    <button type="submit" class="btn-small">Add device</button>
+</form>
+
+{% if scope.manage %}
+<h2>Edit person</h2>
+<form method="POST" action="{{ url_for('people.admin_update_person', person_id=person.id) }}" class="team-form">
+    {{ csrf_field() }}
+    <div class="form-row"><label for="job_role">Job role</label>
+        <input type="text" id="job_role" name="job_role" list="job-roles" value="{{ person.job_role or '' }}" pattern="[a-z0-9][a-z0-9_-]{0,63}">
+        <datalist id="job-roles">{% for job_role in job_roles %}<option value="{{ job_role }}">{% endfor %}</datalist></div>
+    <div class="form-row"><label for="manager_id">Manager</label>
+        <select id="manager_id" name="manager_id"><option value="">None</option>
+            {% for manager in managers %}<option value="{{ manager.id }}"{% if manager.id == person.manager_id %} selected{% endif %}>{{ manager.name }}</option>{% endfor %}
+        </select></div>
+    <div class="form-row"><label for="start_date">Start date</label>
+        <input type="date" id="start_date" name="start_date" value="{{ person.start_date.isoformat() if person.start_date else '' }}"></div>
+    <div class="form-row"><label for="end_date">End date</label>
+        <input type="date" id="end_date" name="end_date" value="{{ person.end_date.isoformat() if person.end_date else '' }}"></div>
+    <div class="form-row"><label for="systems">Systems (short names, blank = the job role's default)</label>
+        <input type="text" id="systems" name="systems" value="{{ (person.systems or [])|join(' ') }}"></div>
+    <button type="submit" class="btn-small">Save</button>
+</form>
+<form method="POST" action="{{ url_for('people.admin_issue_key', person_id=person.id) }}" class="inline-form">
+    {{ csrf_field() }}
+    <button type="submit" class="btn-small">Issue a new API key</button>
+</form>
+{% endif %}
+{% endblock %}

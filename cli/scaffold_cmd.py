@@ -12,7 +12,7 @@ Governance repository (a git source with role ``governance``):
 Evidence repository (a git source with role ``evidence``), laid out per
 ``docs/evidence-repo-spec.md``:
   .evidence-repo.json     format marker (spec version)
-  controls.json, systems.json, tests.json, vendors.json, risk-register.json  ([])
+  controls.json, systems.json, tests.json, vendors.json, risk-register.json, people-requirements.json  ([])
   policy-index.json       one entry per scaffolded policy, pointing at the governance repo
   evidence/artifacts/decisions/  hand-authored decision records
   README.md
@@ -146,7 +146,8 @@ def scaffold(governance_dir: str, evidence_dir: str, company: str, force: bool =
 
     _write(os.path.join(evidence_dir, ".evidence-repo.json"),
            json.dumps(EVIDENCE_REPO_FORMAT, indent=2) + "\n", force, written)
-    for name in ("controls.json", "systems.json", "tests.json", "vendors.json", "risk-register.json"):
+    for name in ("controls.json", "systems.json", "tests.json", "vendors.json", "risk-register.json",
+                 "people-requirements.json"):
         _write(os.path.join(evidence_dir, name), "[]\n", force, written)
     _write(os.path.join(evidence_dir, "policy-index.json"), json.dumps(policy_index, indent=2) + "\n",
            force, written)

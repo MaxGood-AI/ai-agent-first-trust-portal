@@ -5,11 +5,11 @@ from a git host) with this layout, which a git source reads by default
 (:data:`DEFAULT_EVIDENCE_MAPPINGS`)::
 
     controls.json  systems.json  tests.json  policy-index.json  vendors.json
-    risk-register.json  evidence/evidence-index.json
+    risk-register.json  people-requirements.json  evidence/evidence-index.json
     pentest-evidence/layer<N>/*.json
     decision-logs/<timestamp>_<session-id>.jsonl   (+ optional <stem>.meta.json)
 
-The six files from ``controls.json`` to ``risk-register.json`` are the
+The seven files from ``controls.json`` to ``people-requirements.json`` are the
 authored datasets (:data:`AUTHORED_EVIDENCE_MAPPINGS`,
 :data:`DEFAULT_DATASETS`). ``cli import`` reads them by default, and the
 evidence index, pentest evidence and decision logs when they are named
@@ -180,11 +180,12 @@ def is_deadlock(exc) -> bool:
 
 DATASET_ORDER = [
     "controls", "systems", "tests", "policies", "vendors", "evidence",
-    "risk-register", "pentest-findings",
+    "risk-register", "people-requirements", "pentest-findings",
 ]
 
 # The authored datasets: what ``cli import`` reads by default (in DATASET_ORDER).
-DEFAULT_DATASETS = ["controls", "systems", "tests", "policies", "vendors", "risk-register"]
+DEFAULT_DATASETS = ["controls", "systems", "tests", "policies", "vendors", "risk-register",
+                    "people-requirements"]
 
 # Repository path pattern → kind. ``*`` does not cross ``/``; ``**`` does.
 # ``dataset:<name>`` kinds go to import_dataset_file(name, ...); ``decision_log``
@@ -199,6 +200,7 @@ AUTHORED_EVIDENCE_MAPPINGS = [
     {"pattern": "policy-index.json", "kind": "dataset:policies"},
     {"pattern": "vendors.json", "kind": "dataset:vendors"},
     {"pattern": "risk-register.json", "kind": "dataset:risk-register"},
+    {"pattern": "people-requirements.json", "kind": "dataset:people-requirements"},
 ]
 # A git source's defaults: every kind of the evidence repository layout.
 DEFAULT_EVIDENCE_MAPPINGS = AUTHORED_EVIDENCE_MAPPINGS + [

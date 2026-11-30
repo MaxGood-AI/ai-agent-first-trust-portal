@@ -1,0 +1,97 @@
+{% macro status_badge(item) %}
+{% set css = {"satisfied": "status-ok", "pending_review": "status-warn", "rejected": "status-err",
+              "expired": "status-err", "open": "status-muted", "waived": "status-muted"} %}
+<span class="status {{ 'status-err' if item.overdue else css.get(item.status, 'status-muted') }}">
+    {{ item.status.replace('_', ' ') }}{% if item.overdue %} (overdue){% endif %}
+</span>{% if item.self_attested %} <span class="status status-warn" title="Approved by its submitter: no other person could review it">self-attested</span>{% endif %}
+{% endmacro %}
+
+{% macro item_card(item, action, file_endpoint) %}
+<section class="people-item" id="item-{{ item.id }}" style="border: 1px solid var(--border, #ddd); border-radius: 6px; padding: 12px 16px; margin: 12px 0;">
+    <h3 style="margin-top: 0;">{{ item.name }}{% if item.subject_key %} <span class="text-muted">&mdash; {{ item.subject_key }}</span>{% endif %}
+        {{ status_badge(item) }}</h3>
+    <p class="text-muted">
+        {% if item.due_at %}{{ 'Renews by' if item.status == 'satisfied' else 'Due' }} {{ item.due_at[:10] }}.{% else %}No due date.{% endif %}
+        {% if item.visibility == 'admin_only' %} Visible to compliance admins only.{% endif %}
+    </p>
+    {% if item.can_submit %}
+    <details{% if item.status in ('open', 'rejected', 'expired') %} open{% endif %}>
+        <summary>{{ 'Submit' if item.status in ('open', 'rejected', 'expired') else 'Submit again' }}</summary>
+        <form method="POST" action="{{ action }}" enctype="multipart/form-data" class="team-form">
+            {{ csrf_field() }}
+            {% if item.statement %}<blockquote>{{ item.statement }}</blockquote>{% endif %}
+            {% for spec in item.fields %}
+            <div class="form-row">
+                <label for="f-{{ item.id }}-{{ spec.key }}">{{ spec.label or spec.key }}{% if spec.required %} *{% endif %}</label>
+                {% if spec.type == 'choice' %}
+                <select id="f-{{ item.id }}-{{ spec.key }}" name="field_{{ spec.key }}"{% if spec.required %} required{% endif %}>
+                    <option value=""></option>
+                    {% for choice in spec.choices or [] %}<option value="{{ choice }}">{{ choice }}</option>{% endfor %}
+                </select>
+                {% else %}
+                <input type="{{ 'date' if spec.type == 'date' else 'text' }}" id="f-{{ item.id }}-{{ spec.key }}" name="field_{{ spec.key }}" maxlength="1000"{% if spec.required %} required{% endif %}>
+                {% endif %}
+            </div>
+            {% endfor %}
+            {% if item.kind == 'link' %}
+            <div class="form-row"><label for="u-{{ item.id }}">Link *</label>
+                <input type="url" id="u-{{ item.id }}" name="url" maxlength="1000" required></div>
+            {% endif %}
+            {% if item.kind in ('file', 'attestation') %}
+            <div class="form-row"><label for="x-{{ item.id }}">{{ 'File *' if item.kind == 'file' else 'Screenshot (optional)' }}</label>
+                <input type="file" id="x-{{ item.id }}" name="file" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain"{% if item.kind == 'file' %} required{% endif %}>
+                <span class="help-text">PNG, JPEG, GIF, WebP, PDF or text, at most 10 MiB. Crop out anything the item does not ask for.</span></div>
+            {% endif %}
+            {% if item.statement and item.kind != 'admin_record' %}
+            <div class="form-row"><label><input type="checkbox" name="accepted" value="true" required> I accept the statement above</label></div>
+            {% endif %}
+            <button type="submit" class="btn-small">Submit</button>
+        </form>
+    </details>
+    {% endif %}
+    {% if item.submissions %}
+    <details>
+        <summary>History ({{ item.submissions|length }})</summary>
+        <ul>
+            {% for s in item.submissions %}
+            <li>{{ s.submitted_at[:16].replace('T', ' ') }} &mdash; {{ s.review_status.replace('_', ' ') }}
+                {% if s.review_note %}({{ s.review_note }}){% endif %}
+                {% if s.has_file %}<a href="{{ url_for(file_endpoint, submission_id=s.id) }}">{{ s.file_name }}</a>{% endif %}
+                {% if s.url %}<a href="{{ s.url|safe_url }}" target="_blank" rel="noopener noreferrer">link</a>{% endif %}
+                {% if s.fields %}<span class="text-muted">{% for key, value in s.fields.items() if key not in ('policies', 'policy_digest') %}{{ key }}: {{ value }}{% if not loop.last %}; {% endif %}{% endfor %}</span>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+    </details>
+    {% endif %}
+</section>
+{% endmacro %}
+
+{% macro queue_table(queue, back) %}
+{% if queue %}
+<form method="POST" action="{{ url_for('people.review') }}">
+    {{ csrf_field() }}
+    <input type="hidden" name="next" value="{{ back }}">
+    <table class="data-table">
+        <thead><tr><th></th><th>Person</th><th>Item</th><th>Submitted</th><th>By</th></tr></thead>
+        <tbody>
+        {% for row in queue %}
+        <tr>
+            <td><input type="checkbox" name="submission_id" value="{{ row.submission.id }}" aria-label="Select"></td>
+            <td><a href="{{ url_for('people.person', person_id=row.person.id) }}">{{ row.person.name }}</a></td>
+            <td>{{ row.item.name }}{% if row.item.subject_key %} &mdash; {{ row.item.subject_key }}{% endif %}</td>
+            <td>{{ row.submission.submitted_at[:16].replace('T', ' ') }}</td>
+            <td>{{ row.submitted_by_name or '' }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    <div class="form-row"><label for="review-note">Note (required to reject)</label>
+        <input type="text" id="review-note" name="note" maxlength="2000"></div>
+    <button type="submit" name="decision" value="approve" class="btn-small">Approve selected</button>
+    <button type="submit" name="decision" value="reject" class="btn-small btn-danger">Reject selected</button>
+</form>
+{% else %}
+<p class="text-muted">Nothing is waiting for your review.</p>
+{% endif %}
+{% endmacro %}

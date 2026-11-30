@@ -3,7 +3,7 @@
 
 {% block content %}
 <h1>Team Members</h1>
-<p><a href="{{ url_for('admin.dashboard') }}">&larr; Back to Dashboard</a></p>
+<p><a href="{{ url_for('admin.dashboard') }}">&larr; Back to Dashboard</a> &middot; <a href="{{ url_for('people.admin_people') }}">People compliance</a></p>
 
 {% with messages = get_flashed_messages(with_categories=true) %}
 {% if messages %}
@@ -38,9 +38,30 @@
         <label for="role">Role</label>
         <select id="role" name="role">
             <option value="human">Human</option>
+            <option value="member">Member (self-service: own compliance items only)</option>
             <option value="agent">Agent</option>
             <option value="client">Client (Report Viewer)</option>
         </select>
+    </div>
+    <div class="form-row">
+        <label for="job_role">Job role (people only)</label>
+        <input type="text" id="job_role" name="job_role" list="job-roles" placeholder="e.g. engineer" pattern="[a-z0-9][a-z0-9_-]{0,63}">
+        <datalist id="job-roles">
+            {% for job_role in job_roles %}<option value="{{ job_role }}">{% endfor %}
+        </datalist>
+    </div>
+    <div class="form-row">
+        <label for="manager_id">Manager (people only)</label>
+        <select id="manager_id" name="manager_id">
+            <option value="">None</option>
+            {% for manager in members if manager.role == 'human' and manager.is_active %}
+            <option value="{{ manager.id }}">{{ manager.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-row">
+        <label for="start_date">Start date (people only)</label>
+        <input type="date" id="start_date" name="start_date">
     </div>
     <div class="form-row">
         <label for="company">Company (optional)</label>
@@ -65,6 +86,7 @@
             <th>Name</th>
             <th>Email</th>
             <th>Role</th>
+            <th>Job role</th>
             <th>Company</th>
             <th>Admin</th>
             <th>API Key</th>
@@ -79,6 +101,7 @@
             <td>{{ member.name }}</td>
             <td>{{ member.email }}</td>
             <td>{{ member.role }}</td>
+            <td>{{ member.job_role or '' }}</td>
             <td>{{ member.company or '' }}</td>
             <td>{{ "Yes" if member.is_compliance_admin else "No" }}</td>
             <td>

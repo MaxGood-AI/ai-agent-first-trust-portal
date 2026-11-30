@@ -8,6 +8,7 @@ from cli.loaders.vendors import VendorsLoader
 from cli.loaders.evidence import EvidenceLoader
 from cli.loaders.risk_register import RiskRegisterLoader
 from cli.loaders.pentest_findings import PentestFindingsLoader
+from cli.loaders.people_requirements import PeopleRequirementsLoader
 
 # Ordered: parents before children, FK targets before FK sources.
 LOADER_REGISTRY = [
@@ -18,6 +19,7 @@ LOADER_REGISTRY = [
     VendorsLoader,
     EvidenceLoader,
     RiskRegisterLoader,
+    PeopleRequirementsLoader,
     PentestFindingsLoader,
 ]
 

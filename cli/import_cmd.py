@@ -5,7 +5,7 @@ Usage:
                          [--dataset NAME ...] [--json]
 
 Imports the authored datasets of DIR (controls, systems, tests, policies,
-vendors, risk-register) in dependency order, writing only real differences,
+vendors, risk-register, people-requirements) in dependency order, writing only real differences,
 and prints created / updated / unchanged / deleted / skipped counts.
 --dataset (repeatable) names exactly the datasets imported, among them
 ``evidence`` and ``pentest-findings``, whose default source is the evidence

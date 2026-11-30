@@ -14,7 +14,7 @@ reports, generated evidence artifacts) live in the **evidence store**, a write-o
 under the same paths ([Evidence store](#evidence-store)). The portal imports the evidence store
 alongside the repository: a git source's default mappings read every path of the
 [Layout](#layout), and a source whose repository leaves pentest evidence and decision logs to the
-store maps only the six authored datasets ([Path mappings](#path-mappings)).
+store maps only the seven authored datasets ([Path mappings](#path-mappings)).
 
 ## Marker
 
@@ -34,6 +34,7 @@ store maps only the six authored datasets ([Path mappings](#path-mappings)).
 | `policy-index.json` | dataset `policies` | JSON array of policy metadata (`cli/schemas/policies.schema.json`) |
 | `vendors.json` | dataset `vendors` | JSON array of vendors (`cli/schemas/vendors.schema.json`) |
 | `risk-register.json` | dataset `risk-register` | JSON array of risks (`cli/schemas/risk-register.schema.json`) |
+| `people-requirements.json` | dataset `people-requirements` | JSON array of per-person requirements (`cli/schemas/people-requirements.schema.json`; see [people-requirements](#people-requirements)) |
 | `evidence/evidence-index.json` | dataset `evidence` | JSON array of evidence records (`cli/schemas/evidence.schema.json`) |
 | `evidence/artifacts/decisions/**` | — | Hand-authored decision records (kept in the repository, not imported) |
 | `pentest-evidence/layer<N>/*.json` | dataset `pentest-findings` | One security-assessment output per file (below) |
@@ -41,8 +42,8 @@ store maps only the six authored datasets ([Path mappings](#path-mappings)).
 | `decision-logs/*.jsonl.manifest.json` | decision log | Manifest of a chunked export (below) |
 | `decision-logs/*.meta.json` | — | Optional sidecar of a transcript; its `reason` becomes the session's exit reason and its `agent` the agent label of a new session |
 
-These are the git source's default mappings. `python -m cli import` reads the six authored
-datasets (`controls.json` to `risk-register.json`) by default, and the evidence index, pentest
+These are the git source's default mappings. `python -m cli import` reads the seven authored
+datasets (`controls.json` to `people-requirements.json`) by default, and the evidence index, pentest
 evidence and decision logs when they are named (`--dataset evidence`, `--dataset
 pentest-findings`, `--decision-logs`). Every other path is ignored by the import.
 
@@ -52,7 +53,7 @@ A source's `path_mappings` replaces its defaults. The evidence store imports pen
 and decision logs alongside every git source (its pentest findings in its own namespace), and
 the portal's records of the store's objects, with the team-only evidence documents they create,
 stand beside the evidence index. A source whose repository leaves pentest evidence and decision
-logs to the store maps only the six authored datasets:
+logs to the store maps only the seven authored datasets:
 
 ```json
 [
@@ -61,7 +62,8 @@ logs to the store maps only the six authored datasets:
   {"pattern": "tests.json", "kind": "dataset:tests"},
   {"pattern": "policy-index.json", "kind": "dataset:policies"},
   {"pattern": "vendors.json", "kind": "dataset:vendors"},
-  {"pattern": "risk-register.json", "kind": "dataset:risk-register"}
+  {"pattern": "risk-register.json", "kind": "dataset:risk-register"},
+  {"pattern": "people-requirements.json", "kind": "dataset:people-requirements"}
 ]
 ```
 
@@ -71,7 +73,7 @@ by the store's next sync), and its evidence records and decision-log versions ar
 
 `python -m cli audit-verify --decision-logs --against-repo` checks every repository-import
 transcript version against the source's decision-log mapping, so a source whose repository
-supplied decision logs keeps the two decision-log mappings after the six dataset mappings.
+supplied decision logs keeps the two decision-log mappings after the seven dataset mappings.
 
 ## Datasets
 
@@ -82,7 +84,7 @@ supplied decision logs keeps the two decision-log mappings after the six dataset
 - Records carry a stable `id` (controls, systems, tests, policies, vendors, risks). Evidence
   records are identified by `test_name` + `file_path` + `collected_at`.
 - Import order is `controls`, `systems`, `tests`, `policies`, `vendors`, `evidence`,
-  `risk-register`, `pentest-findings`, then decision logs, so references resolve.
+  `risk-register`, `people-requirements`, `pentest-findings`, then decision logs, so references resolve.
 - A record whose stored values already equal the file's values is not written. A record that
   disappears from a dataset file is kept in the portal (the portal database is the system of
   record; removing data is an explicit portal action).
@@ -96,6 +98,37 @@ supplied decision logs keeps the two decision-log mappings after the six dataset
   across the index; an import skips an entry whose slug is invalid or already used by another
   entry, with an error line. A request answers 404 when the slug belongs to no approved policy
   or to more than one. The slug is kept in the record's `other_data`.
+
+### people-requirements
+
+`people-requirements.json` holds the rules of the per-person items (the portal's
+people compliance: acknowledgements, orientation, MFA, devices, checks). It holds rules
+only: names, emails, managers, start dates and submissions live in the portal database.
+Each object is one requirement; `id` and `name` are required, every other key is optional.
+
+| Key | Values | Meaning |
+|---|---|---|
+| `id` | string, at most 64 characters | Stable identifier |
+| `name` | string | Shown to people and managers |
+| `active` | boolean (default `true`) | An inactive requirement creates no items |
+| `phase` | `onboarding`, `ongoing`, `offboarding` | When the item applies; `offboarding` items exist only for a person with an `end_date` |
+| `kind` | `attestation`, `file`, `link`, `admin_record` | What a submission holds; an `admin_record` is recorded by a compliance admin only |
+| `statement` | string | The exact text the person accepts; its SHA-256 is stored with each submission |
+| `fields` | list of `{key, label, type, required, choices}` | Structured answers (`type` `text`, `date` or `choice`) |
+| `applies_to` | `{job_roles, person_roles}` | Job role keys (empty or absent: every job role) and the person roles `human` / `member` |
+| `subject` | `once`, `per_system`, `per_device`, `policy_set` | One item per person; per system the person uses; per device; or one acknowledgement of every approved policy (`policy_slugs` restricts it) |
+| `systems_by_role` | `{job_role: [system short name]}` | The systems a job role uses, for `per_system`; a person's own `systems` list replaces it |
+| `renew` | `{every_days, on_policy_change_days}` | A submission is valid `every_days` from its submission date (absent: never lapses); a `policy_set` acknowledgement lapses `on_policy_change_days` (default 30) after a policy was added or changed since |
+| `due` | `{days_after_start, hours_after_end}` | An item is due that many days after the later of the person's start date and the item's creation; an offboarding item that many hours after the end date (default 24) |
+| `approver` | `manager` (default), `admin` | Who reviews a submission: the person's manager or an admin, or an admin only |
+| `visibility` | `person_and_manager` (default), `admin_only` | An `admin_only` item is invisible to the person and the manager |
+| `test` | `{control_id_short, name, per_system}` | The `self_assessment` tests the item feeds: those of the control (with that `name` when given; for `per_system` the test of each system) |
+| `pass_rule` | `all_applicable_current` | A test passes while no applicable item is overdue and fails when one is not satisfied and past due |
+
+A submission approved by someone other than its submitter is `approved`; one whose submitter is the
+only person who could review it (the sole compliance admin, or the person's top manager) is
+approved at once and flagged `self_attested`, in every view and in the test's finding.
+Findings and summary evidence rows carry counts only.
 
 ## Pentest evidence
 

@@ -746,6 +746,26 @@ def _attribute_writes() -> None:
             text("SET LOCAL app.current_team_member = :member_id"), {"member_id": member.id})
 
 
+# Dataset kinds whose import changes what the per-person items and their tests should show.
+PEOPLE_DATASET_KINDS = ("dataset:people-requirements", "dataset:tests", "dataset:policies")
+
+
+def _reconcile_people() -> None:
+    """Recompute the per-person items after their dataset (or a test or policy they use) was imported.
+
+    A failure is logged and never fails the sync: ``POST /api/people/reconcile`` re-runs it.
+    """
+    from app.services import people_service
+
+    try:
+        _attribute_writes()
+        people_service.reconcile()
+        db.session.commit()
+    except Exception:  # noqa: BLE001 - the import already committed; reconcile can be re-run
+        logger.exception("reconciling per-person items after a sync failed")
+        db.session.rollback()
+
+
 def execute_sync_run(run_id: str) -> GitSyncRun:
     """Execute a claimed (``running``) sync run and record its outcome.
 
@@ -779,6 +799,8 @@ def execute_sync_run(run_id: str) -> GitSyncRun:
 
         for candidate in candidates:
             _process_file(source, provider, candidate, head, tally, member_id, full)
+        if any(candidate.kind in PEOPLE_DATASET_KINDS for candidate in candidates):
+            _reconcile_people()
 
         options = effective_options(source)
         history = CommitHistory()

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "people/_items.html" import item_card %}
+{% block title %}My compliance items{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center;">
+    <h1>My compliance items</h1>
+    <form method="POST" action="{{ url_for('people.logout') }}" class="inline-form">
+        {{ csrf_field() }}
+        <button type="submit" class="link-button">Sign out</button>
+    </form>
+</div>
+{% include "admin/_flash.html" %}
+<p class="lede">{{ person.name }}{% if person.job_role %} &middot; {{ person.job_role }}{% endif %}.
+    Complete every item below; each one stays valid for the period shown, then asks you again.</p>
+
+{% for phase in ('onboarding', 'ongoing', 'offboarding') %}
+{% set phase_items = items|selectattr('phase', 'equalto', phase)|list %}
+{% if phase_items %}
+<h2>{{ phase|capitalize }}</h2>
+{% for item in phase_items %}
+{{ item_card(item, url_for(submit_url, obligation_id=item.id), file_url) }}
+{% endfor %}
+{% endif %}
+{% else %}
+<p>No items yet.</p>
+{% endfor %}
+{% if not items %}<p>No items yet.</p>{% endif %}
+
+<h2>Add a device</h2>
+<form method="POST" action="{{ url_for(device_url) }}" class="team-form">
+    {{ csrf_field() }}
+    <div class="form-row">
+        <label for="device-label">Device name</label>
+        <input type="text" id="device-label" name="label" required maxlength="80" placeholder="e.g. work laptop">
+    </div>
+    <button type="submit" class="btn-small">Add device</button>
+</form>
+{% endblock %}

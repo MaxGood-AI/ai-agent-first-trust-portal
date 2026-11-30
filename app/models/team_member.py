@@ -1,4 +1,4 @@
-"""Team member model — tracks humans, AI agents and client reviewers with API key access.
+"""Team member model — tracks humans, self-service members, AI agents and client reviewers with API key access.
 
 API keys are never stored: ``api_key_hash`` holds the SHA-256 hex digest of the
 key. A key is shown exactly once, when it is issued (``issued_api_key`` is a
@@ -11,8 +11,10 @@ from datetime import datetime, timezone
 
 from app.models import db
 
-ROLES = ("human", "agent", "client")
+ROLES = ("human", "agent", "client", "member")
 WRITER_ROLES = ("human", "agent")
+# Roles that are people with per-person compliance items (agents and clients have none).
+PERSON_ROLES = ("human", "member")
 
 
 def generate_api_key() -> str:
@@ -32,7 +34,7 @@ class TeamMember(db.Model):
     id = db.Column(db.String(36), primary_key=True)
     name = db.Column(db.String(255), nullable=False)
     email = db.Column(db.String(255), nullable=False)
-    role = db.Column(db.String(20), nullable=False, comment="human, agent or client")
+    role = db.Column(db.String(20), nullable=False, comment="human, agent, client or member")
     api_key_hash = db.Column(db.String(64), unique=True, nullable=True, index=True,
                              comment="SHA-256 hex digest of the API key; NULL = no usable key")
     session_epoch = db.Column(db.Integer, nullable=False, default=0, server_default="0",
@@ -46,6 +48,12 @@ class TeamMember(db.Model):
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     expires_at = db.Column(db.DateTime(timezone=True))
     company = db.Column(db.String(255))
+    manager_id = db.Column(db.String(36), db.ForeignKey("team_members.id"), nullable=True, index=True,
+                           comment="Direct manager (another team member); NULL = none")
+    job_role = db.Column(db.String(64), comment="Job role key that selects the person's requirement items")
+    start_date = db.Column(db.Date, comment="First day of the person's engagement")
+    end_date = db.Column(db.Date, comment="Last day of the person's engagement")
+    systems = db.Column(db.JSON, comment="Systems (short names) the person uses; NULL = the job role's default list")
 
     # Set only on the object returned when a key is issued; never persisted.
     issued_api_key = None
@@ -58,6 +66,11 @@ class TeamMember(db.Model):
     def key_fingerprint(self) -> str:
         """Short, non-secret identifier of the current key (invalidates sessions on rotation)."""
         return (self.api_key_hash or "")[:16]
+
+    @property
+    def is_person(self) -> bool:
+        """True for a human or self-service member: the roles that carry per-person compliance items."""
+        return self.role in PERSON_ROLES
 
     @property
     def can_write(self) -> bool:

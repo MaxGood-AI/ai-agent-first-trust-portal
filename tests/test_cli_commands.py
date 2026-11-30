@@ -33,7 +33,7 @@ from app.config import TestConfig
 from app.models import CollectorConfig, CollectorRun, Policy, TeamMember, db
 from app.models.git_source import GitSource, GitSourceFile, GitSyncRun
 from app.models.team_member import hash_api_key
-from app.services import scheduler
+from app.services import scheduler, team_service
 from app.services.collector_encryption import decrypt_credentials
 from app.services.evidence_import import import_directory
 from app.services.git_sources import service
@@ -415,6 +415,24 @@ def test_run_jobs_executes_queued_runs_and_reaps_stuck_ones(cli_db, pg_app, gov_
     assert reaped.status == "failure" and "Interrupted" in reaped.error_message
 
 
+def test_people_reconcile_creates_items_and_reports_counts(cli_db, pg_app):
+    from tests.people_support import add_policy, add_tests, load_requirements
+
+    load_requirements()
+    add_tests()
+    add_policy()
+    person = team_service.create_member("Pat Person", "pat@example.com", "member",
+                                        person={"job_role": "sales"})
+    db.session.commit()
+    code, out = invoke(admin_cmd, ["people-reconcile"])
+    assert code == 0
+    assert out.startswith("Items created 5, closed 0, updated 0; tests fed ")
+    again_code, again = invoke(admin_cmd, ["people-reconcile"])
+    assert again_code == 0 and again.startswith("Items created 0, closed 0, updated 0; ")
+    db.session.expire_all()
+    assert db.session.get(TeamMember, person.id).job_role == "sales"
+
+
 def test_admin_unknown_command_raises(cli_db, pg_app):
     with pytest.raises(ValueError, match="Unknown command"):
         admin_cmd.run(argparse.Namespace(command="nope"), out=io.StringIO())
@@ -449,7 +467,8 @@ def test_scaffold_creates_both_repositories(tmp_path):
     assert (governance / "agent-config" / "README.md").is_file()
 
     assert json.loads((evidence / ".evidence-repo.json").read_text()) == scaffold_cmd.EVIDENCE_REPO_FORMAT
-    for name in ("controls.json", "systems.json", "tests.json", "vendors.json", "risk-register.json"):
+    for name in ("controls.json", "systems.json", "tests.json", "vendors.json", "risk-register.json",
+                 "people-requirements.json"):
         assert json.loads((evidence / name).read_text()) == []
     assert (evidence / "evidence" / "artifacts" / "decisions" / ".gitkeep").is_file()
     # The machine-produced kinds go to the evidence store: the repository has no place for them.
@@ -457,7 +476,8 @@ def test_scaffold_creates_both_repositories(tmp_path):
         assert not (evidence / absent).exists()
     created = sorted(str(path.relative_to(evidence)) for path in evidence.rglob("*") if path.is_file())
     assert created == [".evidence-repo.json", "README.md", "controls.json", "evidence/artifacts/decisions/.gitkeep",
-                       "policy-index.json", "risk-register.json", "systems.json", "tests.json", "vendors.json"]
+                       "people-requirements.json", "policy-index.json", "risk-register.json", "systems.json",
+                       "tests.json", "vendors.json"]
     readme = (evidence / "README.md").read_text()
     assert "Example Holdings Ltd" in readme and "evidence store" in readme
 
@@ -470,8 +490,8 @@ def test_scaffold_creates_both_repositories(tmp_path):
         assert entry["title"] and entry["category"]
         assert (governance / entry["file_path"]).is_file()
     # governance: policies + CLAUDE/AGENTS/README + 2 section READMEs; evidence: format marker,
-    # 5 datasets, policy index, the decisions .gitkeep marker, README
-    assert written == len(TEMPLATES) + 5 + (1 + 5 + 1 + 1 + 1)
+    # 6 datasets, policy index, the decisions .gitkeep marker, README
+    assert written == len(TEMPLATES) + 5 + (1 + 6 + 1 + 1 + 1)
 
 
 def test_scaffold_does_not_overwrite_without_force(tmp_path):

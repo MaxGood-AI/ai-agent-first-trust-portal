@@ -72,7 +72,7 @@ WRITER_ORDER = (
     "decision_log_transcripts", "git_sources", "git_source_files", "git_file_versions",
     "git_commits", "git_sync_runs", "evidence_store_objects", "evidence_documents",
     "evidence_document_links", "evidence_store_sync_runs", "evidence_store_retention_floors", "policy_controls",
-    "vendor_systems", "audit_log",
+    "person_requirements", "person_obligations", "person_submissions", "vendor_systems", "audit_log",
 )
 EVERY_TABLE = "*"
 
@@ -90,6 +90,7 @@ REVISION_LOCKS = {
     "020": ((), False),
     "021": (("controls", "test_records", "pentest_findings", "team_members", "decision_log_transcripts"), False),
     "022": (("portal_settings",), False),
+    "023": (("team_members",), False),
 }
 
 

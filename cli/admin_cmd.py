@@ -66,6 +66,10 @@ git working tree is refused. Nothing a command prints (stdout) or logs
 ``python -m cli audit-publish-head``
     Publish the current chain head to ``AUDIT_WITNESS_BUCKET`` now (exit 2
     when the witness is disabled, unconfigured or not armed).
+``python -m cli people-reconcile``
+    Recompute every person's compliance items from the roster and the requirements
+    and roll the tests up (``app.services.people_service.reconcile``); writes only
+    real differences. Run it from a scheduler to keep the tests' results current.
 ``python -m cli run-jobs``
     Execute every queued collector run, git-source sync and evidence-store sync now, in this
     process (useful where no gunicorn worker runs the scheduler).
@@ -142,6 +146,7 @@ def add_parsers(subparsers) -> None:
     arm = subparsers.add_parser("audit-witness-arm", help="Arm the audit witness (owner role; audited)")
     arm.add_argument("--note", default=None, help="Why the witness is armed (at most 500 characters)")
     subparsers.add_parser("audit-publish-head", help="Publish the audit chain head to the witness bucket now")
+    subparsers.add_parser("people-reconcile", help="Recompute per-person compliance items and roll the tests up")
     subparsers.add_parser("run-jobs", help="Execute queued collector runs, git syncs and evidence-store syncs now")
 
 
@@ -606,6 +611,16 @@ def run(args, out=sys.stdout) -> int:
             published = publish_head(db.session)
             out.write(f"Published chain head to {published['key']}.\n" if published
                       else "Nothing to publish (empty chain).\n")
+            return 0
+
+        if args.command == "people-reconcile":
+            from app.services import people_service
+
+            counts = people_service.reconcile()
+            db.session.commit()
+            rolled = counts.get("rollup", {})
+            out.write(f"Items created {counts['created']}, closed {counts['closed']}, updated {counts['updated']}; "
+                      f"tests fed {rolled.get('tests', 0)}, written {rolled.get('written', 0)}.\n")
             return 0
 
         if args.command == "run-jobs":

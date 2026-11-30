@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+
+{% block content %}
+<div style="max-width: 400px; margin: 80px auto;">
+    <h1>Sign in</h1>
+    <p>Paste your API key to see and complete your compliance items.</p>
+
+    {% if error %}
+    <div class="flash error" style="padding: 10px; margin-bottom: 16px; background: #fee; border: 1px solid #c00; border-radius: 4px;">
+        {{ error }}
+    </div>
+    {% endif %}
+
+    <form method="POST">
+        {{ csrf_field() }}
+        <input type="hidden" name="next" value="{{ next_url }}">
+        <div style="margin-bottom: 12px;">
+            <label for="api_key" style="display: block; margin-bottom: 4px; font-weight: bold;">API Key</label>
+            <input type="password" id="api_key" name="api_key" required autocomplete="current-password"
+                   style="width: 100%; padding: 8px; font-family: monospace; box-sizing: border-box;"
+                   placeholder="Paste your API key here">
+        </div>
+        <button type="submit" style="padding: 8px 24px; cursor: pointer;">Sign in</button>
+    </form>
+</div>
+{% endblock %}

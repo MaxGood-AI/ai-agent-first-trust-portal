@@ -15,13 +15,14 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from sqlalchemy.exc import IntegrityError
 
 from app.models import db, Control, System, Vendor, Policy, TestRecord, Evidence, RiskRegister, TeamMember
+from app.models.team_member import ROLES
 from app.auth import (
     consume_client_session, drop_legacy_session_keys, login_session, logout_session, require_api_key,
     require_admin, require_client_or_admin,
 )
 from app.routes.crud import column_errors
 from app.security import is_http_url, safe_next_url, url_fields_error
-from app.services import rate_limit, team_service
+from app.services import people_service, rate_limit, team_service
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -195,7 +196,7 @@ def evidence_download(evidence_id):
 def team_management():
     """Team member management view."""
     members = team_service.list_members(include_inactive=True)
-    return render_template("admin/team_members.html", members=members)
+    return render_template("admin/team_members.html", members=members, job_roles=people_service.known_job_roles())
 
 
 @admin_bp.route("/team", methods=["POST"])
@@ -214,9 +215,13 @@ def create_team_member():
         flash("Name and email are required.", "error")
         return redirect(url_for("admin.team_management"))
 
-    if role not in ("human", "agent", "client"):
-        flash("Role must be 'human', 'agent', or 'client'.", "error")
+    if role not in ROLES:
+        flash("Role must be 'human', 'member', 'agent', or 'client'.", "error")
         return redirect(url_for("admin.team_management"))
+    person = None
+    if role in ("human", "member"):
+        person = {key: request.form.get(key, "").strip() or None
+                  for key in ("job_role", "manager_id", "start_date")}
 
     expires_at = None
     if expires_at_str:
@@ -229,12 +234,17 @@ def create_team_member():
             flash("Invalid expiry date format.", "error")
             return redirect(url_for("admin.team_management"))
 
-    member = team_service.create_member(
-        name, email, role,
-        is_compliance_admin=is_admin,
-        company=company,
-        expires_at=expires_at,
-    )
+    try:
+        member = team_service.create_member(
+            name, email, role,
+            is_compliance_admin=is_admin,
+            company=company,
+            expires_at=expires_at,
+            person=person,
+        )
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("admin.team_management"))
     return _render_issued_key(member, f"Created {member.name}.")
 
 
@@ -276,6 +286,7 @@ def _render_issued_key(member, message):
     return render_template(
         "admin/team_members.html",
         members=members,
+        job_roles=people_service.known_job_roles(),
         issued_member=member,
         issued_key=member.issued_api_key,
         issued_message=message,

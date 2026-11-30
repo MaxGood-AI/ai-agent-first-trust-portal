@@ -68,6 +68,8 @@ API_DOCS_CSP = (
     "frame-ancestors 'none'"
 )
 API_DOCS_PREFIXES = ("/api/docs", "/flasgger_static", "/apispec")
+# Pages and API responses that carry a signed-in member's data are never cached.
+NO_STORE_PREFIXES = ("/admin", "/setup", "/api/", "/me", "/team", "/people")
 
 # Columns that hold a URL rendered as a link, by table name.
 URL_FIELDS = {
@@ -247,7 +249,7 @@ def _security_headers(response):
     response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
     if current_app.config.get("SESSION_COOKIE_SECURE"):
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-    if path.startswith(("/admin", "/setup", "/api/")) and "Cache-Control" not in response.headers:
+    if path.startswith(NO_STORE_PREFIXES) and "Cache-Control" not in response.headers:
         response.headers["Cache-Control"] = "no-store"
     return response
 

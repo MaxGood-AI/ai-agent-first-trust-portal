@@ -1298,6 +1298,31 @@ def test_evidence_sync_imports_records_and_decision_logs(app, ev_repo, ev_source
     assert files_of(ev_source)[PENTEST_PATH].status == "deleted"
 
 
+def test_a_sync_of_the_people_requirements_reconciles_the_items(app, ev_repo, ev_source, admin, monkeypatch):
+    from app.models import PersonObligation, PersonRequirement
+    from app.services import people_service
+
+    person = team_service.create_member("Pat Person", "pat@example.com", "member")
+    write(ev_repo, "people-requirements.json", json.dumps([
+        {"id": "nda", "name": "Agreement", "kind": "attestation", "statement": "I agree."}]))
+    run = run_sync(ev_source, member_id=admin.id)
+    assert run.status == "success", run.details
+    assert run.details["by_kind"]["dataset:people-requirements"]["created"] == 1
+    assert db.session.get(PersonRequirement, "nda").name == "Agreement"
+    assert PersonObligation.query.filter_by(member_id=person.id, requirement_id="nda").count() == 1
+
+    # a failing reconcile never fails the sync
+    def boom(*args, **kwargs):
+        raise RuntimeError("reconcile broke")
+
+    monkeypatch.setattr(people_service, "reconcile", boom)
+    write(ev_repo, "people-requirements.json", json.dumps([
+        {"id": "nda", "name": "Agreement v2", "kind": "attestation", "statement": "I agree."}]))
+    again = run_sync(ev_source, member_id=admin.id)
+    assert again.status == "success", again.details
+    assert db.session.get(PersonRequirement, "nda").name == "Agreement v2"
+
+
 def test_removed_dataset_file_keeps_its_records(app, ev_repo, ev_source):
     run_sync(ev_source)
     (ev_repo / "tests.json").unlink()
@@ -1311,7 +1336,7 @@ def test_a_full_sync_with_default_mappings_keeps_the_imported_pentest_findings(a
     """The defaults read pentest evidence and decision logs, so a full re-import of an existing
     source finds every file it imported: nothing is marked deleted and no finding is removed."""
     assert ev_source.path_mappings is None
-    assert [m["pattern"] for m in DEFAULT_EVIDENCE_MAPPINGS][6:] == [
+    assert [m["pattern"] for m in DEFAULT_EVIDENCE_MAPPINGS][7:] == [
         "evidence/evidence-index.json", "pentest-evidence/layer*/*.json", "decision-logs/*.jsonl",
         "decision-logs/*.jsonl.manifest.json"]
     assert run_sync(ev_source).counts == counts(created=8)

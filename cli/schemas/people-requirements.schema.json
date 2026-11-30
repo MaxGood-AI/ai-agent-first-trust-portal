@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "People Requirements Data File",
+  "description": "Per-person compliance requirements. Array of requirement objects imported as dataset `people-requirements`. The file holds rules only: names, emails, managers and submissions live in the portal database.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["id", "name"],
+    "properties": {
+      "id": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Stable identifier" },
+      "name": { "type": "string" },
+      "active": { "type": "boolean", "default": true },
+      "phase": { "type": "string", "enum": ["onboarding", "ongoing", "offboarding"] },
+      "kind": { "type": "string", "enum": ["attestation", "file", "link", "admin_record"] },
+      "statement": { "type": "string", "description": "The exact text a person accepts; its SHA-256 is stored with each submission" },
+      "fields": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["key"],
+          "properties": {
+            "key": { "type": "string" },
+            "label": { "type": "string" },
+            "type": { "type": "string", "enum": ["text", "date", "choice"] },
+            "required": { "type": "boolean" },
+            "choices": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      },
+      "applies_to": {
+        "type": "object",
+        "properties": {
+          "job_roles": { "type": "array", "items": { "type": "string" }, "description": "Empty or absent: every job role" },
+          "person_roles": { "type": "array", "items": { "type": "string", "enum": ["human", "member"] } }
+        }
+      },
+      "subject": { "type": "string", "enum": ["once", "per_system", "per_device", "policy_set"] },
+      "systems_by_role": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+      "policy_slugs": { "type": "array", "items": { "type": "string" }, "description": "policy_set only: restrict to these policies; empty or absent: every approved policy" },
+      "renew": {
+        "type": "object",
+        "properties": {
+          "every_days": { "type": "integer", "minimum": 1 },
+          "on_policy_change_days": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "due": {
+        "type": "object",
+        "properties": {
+          "days_after_start": { "type": "integer", "minimum": 0 },
+          "hours_after_end": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "approver": { "type": "string", "enum": ["manager", "admin"] },
+      "visibility": { "type": "string", "enum": ["person_and_manager", "admin_only"] },
+      "test": {
+        "type": "object",
+        "required": ["control_id_short"],
+        "properties": {
+          "control_id_short": { "type": "string" },
+          "name": { "type": "string" },
+          "per_system": { "type": "boolean" }
+        }
+      },
+      "pass_rule": { "type": "string", "enum": ["all_applicable_current"] }
+    }
+  }
+}

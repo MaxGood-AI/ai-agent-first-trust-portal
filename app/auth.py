@@ -32,6 +32,11 @@ Roles
   (compliance score and journey, controls list, evidence gaps, systems,
   vendors, approved policies, portal settings) and the report page itself.
   Every other authenticated route answers a client with 403.
+- ``member`` members (self-service people) are default-deny like clients:
+  ``require_api_key`` admits them only to the endpoints in
+  ``MEMBER_ALLOWED_ENDPOINTS`` (their own compliance items); every other
+  authenticated route answers a member with 403, so a member key can read or
+  write no other compliance data.
 - ``is_compliance_admin`` members may use ``/admin`` and admin-only API
   routes (``require_admin``).
 """
@@ -70,6 +75,21 @@ CLIENT_ALLOWED_ENDPOINTS = frozenset({
     "admin.client_report",
 })
 CLIENT_ALLOWED_METHODS = frozenset({"GET", "HEAD"})
+
+# Endpoints a ``member`` (self-service person) may call, any method: the person's own items.
+# Each checks ``people_permissions.scope`` itself, so a member reaches only their own data.
+MEMBER_ALLOWED_ENDPOINTS = frozenset({
+    "people_api.me_obligations",
+    "people_api.me_submit",
+    "people_api.me_submission_file",
+    "people_api.me_devices",
+    "people_api.me_add_device",
+    "people.me",
+    "people.me_submit",
+    "people.me_device",
+    "people.me_file",
+    "people.logout",
+})
 
 
 def login_session(member: TeamMember) -> None:
@@ -214,7 +234,8 @@ def _is_browser_request():
 
 
 def _login_redirect(error=None):
-    return redirect(url_for("admin.login", next=request.path, error=error))
+    page = "people.login" if (request.endpoint or "").startswith("people.") else "admin.login"
+    return redirect(url_for(page, next=request.path, error=error))
 
 
 def client_may_access() -> bool:
@@ -247,6 +268,11 @@ def require_api_key(f):
             if _is_browser_request() and not request.path.startswith("/api/"):
                 return _login_redirect("forbidden")
             return jsonify({"error": "Client access is limited to the compliance report"}), 403
+
+        if member.role == "member" and request.endpoint not in MEMBER_ALLOWED_ENDPOINTS:
+            if _is_browser_request() and not request.path.startswith("/api/"):
+                return _login_redirect("forbidden")
+            return jsonify({"error": "Member access is limited to your own compliance items"}), 403
 
         g.current_team_member = member
         return f(*args, **kwargs)

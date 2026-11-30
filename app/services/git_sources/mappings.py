@@ -30,7 +30,7 @@ A source without ``path_mappings`` uses its role's defaults: for
 ``evidence_import.DEFAULT_EVIDENCE_MAPPINGS`` (every kind of the evidence
 repository layout). An evidence source whose repository leaves pentest
 evidence and decision logs to the evidence store has
-``evidence_import.AUTHORED_EVIDENCE_MAPPINGS`` (the six authored datasets) as
+``evidence_import.AUTHORED_EVIDENCE_MAPPINGS`` (the seven authored datasets) as
 its ``path_mappings``.
 
 New kinds (for example portal configuration kept in the governance repo)

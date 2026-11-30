@@ -74,6 +74,8 @@ def create_app(config_class=None, *, serving=False):
     from app.routes.admin_git import admin_git_bp
     from app.routes.admin_store import admin_store_bp
     from app.routes.evidence_store_api import evidence_store_api_bp
+    from app.routes.people import people_bp
+    from app.routes.people_api import people_api_bp
 
     app.register_blueprint(portal_bp)
     app.register_blueprint(setup_bp)
@@ -85,6 +87,8 @@ def create_app(config_class=None, *, serving=False):
     app.register_blueprint(collectors_api_bp, url_prefix="/api")
     app.register_blueprint(git_sources_api_bp, url_prefix="/api")
     app.register_blueprint(evidence_store_api_bp, url_prefix="/api")
+    app.register_blueprint(people_api_bp, url_prefix="/api")
+    app.register_blueprint(people_bp)
     check_route_limits(app)
 
     Swagger(app, template={

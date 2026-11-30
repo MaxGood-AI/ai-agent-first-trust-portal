@@ -701,7 +701,7 @@ def test_import_counts_add_and_cap():
 def test_classify_path_default_and_authored_mappings(path, authored_kind, default_kind):
     """The defaults map every kind of the layout; the authored mappings (a source whose
     repository leaves pentest evidence and decision logs to the evidence store) only the
-    six authored datasets."""
+    seven authored datasets."""
     assert classify_path(path) == default_kind
     assert classify_path(path, AUTHORED_EVIDENCE_MAPPINGS) == authored_kind
 
@@ -714,20 +714,23 @@ def test_default_mappings_read_every_kind_and_cli_import_the_authored_datasets()
         {"pattern": "policy-index.json", "kind": "dataset:policies"},
         {"pattern": "vendors.json", "kind": "dataset:vendors"},
         {"pattern": "risk-register.json", "kind": "dataset:risk-register"},
+        {"pattern": "people-requirements.json", "kind": "dataset:people-requirements"},
         {"pattern": "evidence/evidence-index.json", "kind": "dataset:evidence"},
         {"pattern": "pentest-evidence/layer*/*.json", "kind": "dataset:pentest-findings"},
         {"pattern": "decision-logs/*.jsonl", "kind": "decision_log"},
         {"pattern": "decision-logs/*.jsonl.manifest.json", "kind": "decision_log"},
     ]
-    assert AUTHORED_EVIDENCE_MAPPINGS == DEFAULT_EVIDENCE_MAPPINGS[:6]
-    assert DEFAULT_DATASETS == ["controls", "systems", "tests", "policies", "vendors", "risk-register"]
+    assert AUTHORED_EVIDENCE_MAPPINGS == DEFAULT_EVIDENCE_MAPPINGS[:7]
+    assert DEFAULT_DATASETS == ["controls", "systems", "tests", "policies", "vendors", "risk-register",
+                                "people-requirements"]
 
 
 def test_import_directory_defaults_to_the_authored_datasets(app, repo):
     write_json(repo / "decision-logs" / "2026-01-01T000000Z_s-default.jsonl",
                {"type": "user", "message": {"content": "hi"}})
     result = import_directory(str(repo))
-    assert list(result["datasets"]) == ["controls", "systems", "tests", "policies", "vendors", "risk-register"]
+    assert list(result["datasets"]) == ["controls", "systems", "tests", "policies", "vendors", "risk-register",
+                                        "people-requirements"]
     assert result["errors"] == [] and result["failed_files"] == 0
     assert (Evidence.query.count(), PentestFinding.query.count(), DecisionLogSession.query.count()) == (0, 0, 0)
     assert result["decision_logs"]["created"] == 0
@@ -752,7 +755,7 @@ def test_classify_path_custom_mappings():
     assert classify_path("data/b1.json", mappings) == "dataset:systems"
     assert classify_path("data/c1.json", mappings) is None
     assert classify_path("weird[", mappings) == "literal"
-    assert len(DEFAULT_EVIDENCE_MAPPINGS) == 10
+    assert len(DEFAULT_EVIDENCE_MAPPINGS) == 11
 
 
 # --------------------------------------------------------------------------
