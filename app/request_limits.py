@@ -59,6 +59,8 @@ ROUTE_BODY_LIMITS = {
     "api.verify_audit_log": 8 * MiB,
     # Evidence files: multipart in the admin UI, base64 in JSON through the API.
     "admin.evidence_upload": 32 * MiB,
+    # Signed client agreements: a PDF of at most 10 MiB in a multipart form.
+    "admin_clients.agreement_upload": 12 * MiB,
     "api.record_execution": 32 * MiB,
     "api.batch_record_execution": 32 * MiB,
     "api.batch_submit_evidence": 32 * MiB,

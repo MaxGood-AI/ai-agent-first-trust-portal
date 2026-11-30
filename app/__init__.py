@@ -56,6 +56,9 @@ def create_app(config_class=None, *, serving=False):
     with app.app_context():
         register_audit_middleware(db)
 
+    from app.services.client_notifications import register_listeners
+    register_listeners()
+
     from app.security import register_security
     register_security(app)
 
@@ -73,6 +76,7 @@ def create_app(config_class=None, *, serving=False):
     from app.routes.git_sources_api import git_sources_api_bp
     from app.routes.admin_git import admin_git_bp
     from app.routes.admin_store import admin_store_bp
+    from app.routes.admin_clients import admin_clients_bp
     from app.routes.evidence_store_api import evidence_store_api_bp
     from app.routes.people import people_bp
     from app.routes.people_api import people_api_bp
@@ -82,6 +86,7 @@ def create_app(config_class=None, *, serving=False):
     app.register_blueprint(admin_bp, url_prefix="/admin")
     app.register_blueprint(admin_git_bp, url_prefix="/admin")
     app.register_blueprint(admin_store_bp, url_prefix="/admin")
+    app.register_blueprint(admin_clients_bp, url_prefix="/admin")
     app.register_blueprint(api_bp, url_prefix="/api")
     app.register_blueprint(crud_bp, url_prefix="/api")
     app.register_blueprint(collectors_api_bp, url_prefix="/api")

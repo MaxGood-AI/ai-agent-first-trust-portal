@@ -1335,12 +1335,13 @@ def start_background(app) -> SchedulerService:
     global _service
     with _service_guard:
         if _service is None:
-            from app.services import audit_witness, evidence_store, people_reminders, people_service
+            from app.services import audit_witness, client_notifications, evidence_store, people_reminders, people_service
 
             audit_witness.register()
             evidence_store.register()
             people_service.register()
             people_reminders.register()
+            client_notifications.register()
             _service = SchedulerService(app)
             _service.start()
         return _service

@@ -464,11 +464,17 @@ def _retry_after(response) -> float:
         return 1.0
 
 
-def _post_discord(url, content) -> None:
-    """Post one message; a 429 is retried once after its ``Retry-After``."""
+def _post_discord(url, content, allowed_mentions=None) -> None:
+    """Post one message; a 429 is retried once after its ``Retry-After``.
+
+    ``allowed_mentions`` defaults to ``{"parse": ["everyone"]}`` (the hourly post); a caller whose text
+    must never ping anyone passes ``{"parse": []}``.
+    """
     from app.services import safe_http
 
-    payload = {"content": content, "flags": DISCORD_SUPPRESS_EMBEDS, "allowed_mentions": {"parse": ["everyone"]}}
+    if allowed_mentions is None:
+        allowed_mentions = {"parse": ["everyone"]}
+    payload = {"content": content, "flags": DISCORD_SUPPRESS_EMBEDS, "allowed_mentions": allowed_mentions}
     for attempt in (1, 2):
         response = safe_http.safe_post(url, json=payload, timeout=DISCORD_TIMEOUT_SECONDS)
         try:

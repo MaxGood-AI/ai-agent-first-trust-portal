@@ -237,7 +237,9 @@ APPEND_ONLY_TABLES = ("audit_witness_publications",)
 # sync runs (the retention each read) and its retention floors.
 NO_DELETE_TABLES = ("evidence_store_objects", "evidence_documents", "evidence_store_sync_runs",
                     "evidence_store_retention_floors", "person_submissions",
-                    "people_reminder_episodes", "people_reminder_sends")
+                    "people_reminder_episodes", "people_reminder_sends",
+                    "clients", "client_agreements", "client_agreement_downloads",
+                    "problem_notifications")
 # The serving-role check refuses any way to write these.
 PROTECTED_TABLES = ("audit_log", "audit_witness_arming")
 # Predefined roles that run programs or write files as the database server.

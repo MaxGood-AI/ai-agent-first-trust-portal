@@ -19,6 +19,7 @@ from app.models.person_requirement import PersonRequirement
 from app.models.person_obligation import PersonObligation
 from app.models.person_submission import PersonSubmission
 from app.models.people_reminder import PeopleReminderEpisode, PeopleReminderSend
+from app.models.client import Client, ClientAgreement, ClientAgreementDownload, ProblemNotification
 from app.models.audit_log import AuditLog
 from app.models.portal_settings import PortalSettings
 from app.models.collector_config import CollectorConfig
@@ -43,4 +44,5 @@ __all__ = [
     "EvidenceDocumentLink",
     "PersonRequirement", "PersonObligation", "PersonSubmission",
     "PeopleReminderEpisode", "PeopleReminderSend",
+    "Client", "ClientAgreement", "ClientAgreementDownload", "ProblemNotification",
 ]
