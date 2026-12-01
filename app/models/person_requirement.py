@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from app.models import db
 
 PHASES = ("onboarding", "ongoing", "offboarding")
-KINDS = ("attestation", "file", "link", "admin_record")
+KINDS = ("attestation", "file", "link", "admin_record", "orientation")
 
 
 class PersonRequirement(db.Model):
@@ -22,7 +22,7 @@ class PersonRequirement(db.Model):
     phase = db.Column(db.String(20), nullable=False, default="ongoing", server_default="ongoing",
                       comment="onboarding, ongoing or offboarding")
     kind = db.Column(db.String(20), nullable=False, default="attestation", server_default="attestation",
-                     comment="attestation, file, link or admin_record")
+                     comment="attestation, file, link, admin_record or orientation")
     config = db.Column(db.JSON, comment="The dataset item's rules (statement, fields, applies_to, subject, renew, ...)")
     active = db.Column(db.Boolean, nullable=False, default=True, server_default=db.text("true"))
     other_data = db.Column(db.JSON, server_default="{}", comment="Unmapped fields from data imports")

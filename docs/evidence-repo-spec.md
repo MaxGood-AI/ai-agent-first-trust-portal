@@ -14,7 +14,7 @@ reports, generated evidence artifacts) live in the **evidence store**, a write-o
 under the same paths ([Evidence store](#evidence-store)). The portal imports the evidence store
 alongside the repository: a git source's default mappings read every path of the
 [Layout](#layout), and a source whose repository leaves pentest evidence and decision logs to the
-store maps only the seven authored datasets ([Path mappings](#path-mappings)).
+store maps only the eight authored datasets ([Path mappings](#path-mappings)).
 
 ## Marker
 
@@ -35,6 +35,7 @@ store maps only the seven authored datasets ([Path mappings](#path-mappings)).
 | `vendors.json` | dataset `vendors` | JSON array of vendors (`cli/schemas/vendors.schema.json`) |
 | `risk-register.json` | dataset `risk-register` | JSON array of risks (`cli/schemas/risk-register.schema.json`) |
 | `people-requirements.json` | dataset `people-requirements` | JSON array of per-person requirements (`cli/schemas/people-requirements.schema.json`; see [people-requirements](#people-requirements)) |
+| `orientation.md` | dataset `people-orientation` | The security awareness orientation template, one Markdown file (see [people-orientation](#people-orientation)) |
 | `evidence/evidence-index.json` | dataset `evidence` | JSON array of evidence records (`cli/schemas/evidence.schema.json`) |
 | `evidence/artifacts/decisions/**` | — | Hand-authored decision records (kept in the repository, not imported) |
 | `pentest-evidence/layer<N>/*.json` | dataset `pentest-findings` | One security-assessment output per file (below) |
@@ -42,8 +43,8 @@ store maps only the seven authored datasets ([Path mappings](#path-mappings)).
 | `decision-logs/*.jsonl.manifest.json` | decision log | Manifest of a chunked export (below) |
 | `decision-logs/*.meta.json` | — | Optional sidecar of a transcript; its `reason` becomes the session's exit reason and its `agent` the agent label of a new session |
 
-These are the git source's default mappings. `python -m cli import` reads the seven authored
-datasets (`controls.json` to `people-requirements.json`) by default, and the evidence index, pentest
+These are the git source's default mappings. `python -m cli import` reads the eight authored
+datasets (`controls.json` to `orientation.md`) by default, and the evidence index, pentest
 evidence and decision logs when they are named (`--dataset evidence`, `--dataset
 pentest-findings`, `--decision-logs`). Every other path is ignored by the import.
 
@@ -53,7 +54,7 @@ A source's `path_mappings` replaces its defaults. The evidence store imports pen
 and decision logs alongside every git source (its pentest findings in its own namespace), and
 the portal's records of the store's objects, with the team-only evidence documents they create,
 stand beside the evidence index. A source whose repository leaves pentest evidence and decision
-logs to the store maps only the seven authored datasets:
+logs to the store maps only the eight authored datasets:
 
 ```json
 [
@@ -63,7 +64,8 @@ logs to the store maps only the seven authored datasets:
   {"pattern": "policy-index.json", "kind": "dataset:policies"},
   {"pattern": "vendors.json", "kind": "dataset:vendors"},
   {"pattern": "risk-register.json", "kind": "dataset:risk-register"},
-  {"pattern": "people-requirements.json", "kind": "dataset:people-requirements"}
+  {"pattern": "people-requirements.json", "kind": "dataset:people-requirements"},
+  {"pattern": "orientation.md", "kind": "dataset:people-orientation"}
 ]
 ```
 
@@ -73,7 +75,7 @@ by the store's next sync), and its evidence records and decision-log versions ar
 
 `python -m cli audit-verify --decision-logs --against-repo` checks every repository-import
 transcript version against the source's decision-log mapping, so a source whose repository
-supplied decision logs keeps the two decision-log mappings after the seven dataset mappings.
+supplied decision logs keeps the two decision-log mappings after the eight dataset mappings.
 
 ## Datasets
 
@@ -84,7 +86,7 @@ supplied decision logs keeps the two decision-log mappings after the seven datas
 - Records carry a stable `id` (controls, systems, tests, policies, vendors, risks). Evidence
   records are identified by `test_name` + `file_path` + `collected_at`.
 - Import order is `controls`, `systems`, `tests`, `policies`, `vendors`, `evidence`,
-  `risk-register`, `people-requirements`, `pentest-findings`, then decision logs, so references resolve.
+  `risk-register`, `people-requirements`, `people-orientation`, `pentest-findings`, then decision logs, so references resolve.
 - A record whose stored values already equal the file's values is not written. A record that
   disappears from a dataset file is kept in the portal (the portal database is the system of
   record; removing data is an explicit portal action).
@@ -112,7 +114,7 @@ Each object is one requirement; `id` and `name` are required, every other key is
 | `name` | string | Shown to people and managers |
 | `active` | boolean (default `true`) | An inactive requirement creates no items |
 | `phase` | `onboarding`, `ongoing`, `offboarding` | When the item applies; `offboarding` items exist only for a person with an `end_date` |
-| `kind` | `attestation`, `file`, `link`, `admin_record` | What a submission holds; an `admin_record` is recorded by a compliance admin only |
+| `kind` | `attestation`, `file`, `link`, `admin_record`, `orientation` | What a submission holds; an `admin_record` is recorded by a compliance admin only, and an `admin_record` whose `outcome` field is `fail` is a failed check (stored as rejected with the note "Check failed": the item stays open and the tests it feeds fail while the person is active); an `orientation` has no form fields and is completed by the person in the portal (see [people-orientation](#people-orientation)) |
 | `statement` | string | The exact text the person accepts; its SHA-256 is stored with each submission |
 | `fields` | list of `{key, label, type, required, choices}` | Structured answers (`type` `text`, `date` or `choice`) |
 | `applies_to` | `{job_roles, person_roles}` | Job role keys (empty or absent: every job role) and the person roles `human` / `member` |
@@ -127,6 +129,40 @@ Each object is one requirement; `id` and `name` are required, every other key is
 | `pass_rule` | `all_applicable_current` | A test passes only when every applicable item is current, fails when one is not satisfied and past due, and is pending otherwise |
 
 The loader skips, with an error line, an item whose rule values have the wrong type (`policy_slugs`, `systems_by_role`, `applies_to` lists, `fields[]` keys, types, choices and `required`, `statement`, `test.control_id_short`, `test.name`, `test.per_system`) or whose `pass_rule` is not `all_applicable_current`.
+
+### people-orientation
+
+`orientation.md` is the template of the security awareness orientation, one Markdown file. The requirement
+that makes people do it is an item of `people-requirements.json` with `kind` `orientation`: at most one
+active, no `fields`, `subject` `once`; its `applies_to`, `renew.every_days` (the yearly cycle), `due`, `test`
+and `statement` (the closing statement the person accepts) work as for any item. Until a template is loaded
+the portal uses its shipped neutral default.
+
+Each `## ` heading starts a section; the person ticks "I have read and understood this section" for each
+one and then accepts the closing statement. The only template logic is three directives, each alone on its
+line (a line starting with `{{` that is none of these is refused; nothing else is evaluated, and the text
+is rendered as Markdown with raw HTML removed):
+
+```
+{{policy "<exact policy title>" section "<exact heading text>"}}
+{{policy "<exact policy title>"}}
+{{controls "<ID-1>" "<ID-2>"}}
+```
+
+- The first inserts the current text of that section of the approved policy stored in the portal (the
+  heading's body up to the next heading of the same or a higher level), followed by the line "From <title>,
+  version <version>" linking to the policy's page in the portal.
+- The second inserts a line linking to the policy with its title and version.
+- The third inserts a list of those controls, by `control_id_short`, with their current names and descriptions.
+
+The page is rendered when it is viewed, from the policies and controls stored then, so a policy update shows at
+once. The sync validates every directive against the stored approved policies (a title that names exactly one,
+with a published document that holds the section) and controls, and refuses a template with an unknown
+reference: the previously stored template stays in use, the file is reported `incomplete` in the sync result
+(and retried by every later sync), and the problem shows on the admin People compliance page. A template that
+names a policy file the same sync stores is accepted by the next sync. A completion is the requirement's
+submission, approved by the portal at once with the note "completed in the portal", and records the time, the
+SHA-256 of the rendered Markdown and the (policy title, version) pairs and control short ids it contained.
 
 A submission approved by someone other than its submitter is `approved`; one whose submitter is the
 only person who could review it (the sole compliance admin, or the person's top manager) is

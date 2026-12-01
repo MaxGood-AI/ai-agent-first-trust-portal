@@ -50,6 +50,15 @@ def raw_client(app):
 
 
 @pytest.fixture(autouse=True)
+def _clear_orientation_render_cache():
+    from app.services import people_orientation
+
+    people_orientation.clear_render_cache()
+    yield
+    people_orientation.clear_render_cache()
+
+
+@pytest.fixture(autouse=True)
 def _csrf_aware_test_client(monkeypatch):
     monkeypatch.setattr(Flask, "test_client_class", CsrfTestClient)
 

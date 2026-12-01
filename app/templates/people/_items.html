@@ -6,7 +6,7 @@
 </span>{% if item.self_attested %} <span class="status status-warn" title="Approved by its submitter: no other person could review it">self-attested</span>{% endif %}
 {% endmacro %}
 
-{% macro item_card(item, action, file_endpoint) %}
+{% macro item_card(item, action, file_endpoint, own=false) %}
 <section class="people-item" id="item-{{ item.id }}" style="border: 1px solid var(--border, #ddd); border-radius: 6px; padding: 12px 16px; margin: 12px 0;">
     <h3 style="margin-top: 0;">{{ item.name }}{% if item.subject_key %} <span class="text-muted">&mdash; {{ item.subject_key }}</span>{% endif %}
         {{ status_badge(item) }}</h3>
@@ -14,6 +14,9 @@
         {% if item.due_at %}{{ 'Renews by' if item.status == 'satisfied' else 'Due' }} {{ item.due_at[:10] }}.{% else %}No due date.{% endif %}
         {% if item.visibility == 'admin_only' %} Visible to compliance admins only.{% endif %}
     </p>
+    {% if item.kind == 'orientation' %}
+    <p>{% if own %}<a href="{{ url_for('people.orientation') }}">{{ 'Read the orientation again' if item.status == 'satisfied' else 'Complete the orientation' }}</a>{% else %}The person completes this item in the portal's orientation page.{% endif %}</p>
+    {% endif %}
     {% if item.can_submit %}
     <details{% if item.status in ('open', 'rejected', 'expired') %} open{% endif %}>
         <summary>{{ 'Submit' if item.status in ('open', 'rejected', 'expired') else 'Submit again' }}</summary>

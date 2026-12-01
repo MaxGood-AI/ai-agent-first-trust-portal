@@ -19,6 +19,7 @@ PASS_RULES = ("all_applicable_current",)
 FIELD_TYPES = ("text", "date", "choice")
 # Upper bounds of the day, hour and device counts a dataset may set: a far-future due date or an
 # unbounded renewal would keep a test from ever failing.
+MIN_ORIENTATION_DAYS = 30
 BOUNDS = {"every_days": 3660, "on_policy_change_days": 365, "days_after_start": 365,
           "hours_after_end": 8760, "max_devices": 50}
 
@@ -45,7 +46,50 @@ class PeopleRequirementsLoader(BaseLoader):
         problems = rule_problems(record["config"])
         if problems:
             raise SkipRecord("; ".join(problems))
+        if record.get("kind") == "orientation":
+            self._check_orientation(record, ctx)
+        if record.get("kind") == "admin_record":
+            self._check_outcome_field(record)
         return None
+
+    @staticmethod
+    def _check_outcome_field(record):
+        """An ``admin_record`` has a field keyed exactly ``outcome``, a choice of exactly ``pass`` and ``fail``:
+        ``fail`` is what stores a failed check, so no other spelling or missing field may exist."""
+        specs = [s for s in record["config"].get("fields") or [] if isinstance(s, dict) and s.get("key") == "outcome"]
+        if not specs:
+            raise SkipRecord("an admin_record needs a field keyed exactly \"outcome\" (a choice of \"pass\" "
+                             "and \"fail\")")
+        for spec in specs:
+            if spec.get("type") != "choice" or sorted(spec.get("choices") or []) != ["fail", "pass"]:
+                raise SkipRecord("the 'outcome' field must be a choice whose choices are exactly "
+                                 "\"pass\" and \"fail\"")
+
+    @staticmethod
+    def _check_orientation(record, ctx):
+        """An orientation has no form fields, applies once, and is the only active one."""
+        rules = record["config"]
+        if rules.get("fields"):
+            raise SkipRecord("an orientation has no form fields")
+        if rules.get("subject", "once") != "once":
+            raise SkipRecord("an orientation applies once: subject must be 'once'")
+        days = (rules.get("renew") or {}).get("every_days")
+        if days is not None and days < MIN_ORIENTATION_DAYS:
+            raise SkipRecord(f"an orientation renews every {MIN_ORIENTATION_DAYS} days or more: "
+                             "a shorter period would re-key everyone at once")
+        seen = ctx.cache.setdefault("orientation", {"active": None, "inactive": set()})
+        if record.get("active", True) is False:
+            seen["inactive"].add(record["id"])
+            return
+        if seen["active"] not in (None, record["id"]):
+            raise SkipRecord(f"at most one active orientation: {seen['active']!r} is already active in this file")
+        others = PersonRequirement.query.filter(
+            PersonRequirement.kind == "orientation", PersonRequirement.active.is_(True),
+            PersonRequirement.id != record["id"]).all()
+        blocking = [row.id for row in others if row.id not in seen["inactive"]]
+        if blocking:
+            raise SkipRecord(f"at most one active orientation: deactivate {blocking[0]!r} first")
+        seen["active"] = record["id"]
 
 
 def rule_problems(rules) -> list:

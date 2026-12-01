@@ -6,6 +6,12 @@
     <h1>Sign in</h1>
     <p>Paste your API key to see and complete your compliance items.</p>
 
+    {% if notice %}
+    <div class="flash success" id="claim-resend-notice" style="padding: 10px; margin-bottom: 16px; border: 1px solid #2f855a; border-radius: 4px;">
+        {{ notice }}
+    </div>
+    {% endif %}
+
     {% if error %}
     <div class="flash error" style="padding: 10px; margin-bottom: 16px; background: #fee; border: 1px solid #c00; border-radius: 4px;">
         {{ error }}
@@ -23,5 +29,17 @@
         </div>
         <button type="submit" style="padding: 8px 24px; cursor: pointer;">Sign in</button>
     </form>
+
+    <details style="margin-top: 24px;">
+        <summary>My key stopped working: email me a new link</summary>
+        <form method="POST" action="{{ url_for('people.claim_resend') }}" class="team-form">
+            {{ csrf_field() }}
+            <div class="form-row">
+                <label for="resend-email">Your email address</label>
+                <input type="email" id="resend-email" name="email" required maxlength="255" autocomplete="email">
+            </div>
+            <button type="submit" class="btn-small">Email me a new link</button>
+        </form>
+    </details>
 </div>
 {% endblock %}

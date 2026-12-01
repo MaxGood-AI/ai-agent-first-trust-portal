@@ -13,6 +13,13 @@
 <p class="help-text warning-text">No requirements are loaded. Add <code>people-requirements.json</code> to the evidence repository and sync it.</p>
 {% endif %}
 
+{% if orientation_problems %}
+<div class="flash error" id="orientation-problems">
+    <p>The security awareness orientation template has a problem; the stored template stays in use:</p>
+    <ul>{% for problem in orientation_problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
 <p id="people-totals">{{ matrix.totals.total }} item(s): {{ matrix.totals.satisfied }} satisfied, {{ matrix.totals.pending_review }} awaiting review,
     {{ matrix.totals.open }} open, {{ matrix.totals.overdue }} overdue.</p>
 <form method="POST" action="{{ url_for('people.admin_reconcile') }}" class="inline-form">

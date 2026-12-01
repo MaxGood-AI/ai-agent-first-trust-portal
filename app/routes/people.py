@@ -1,6 +1,10 @@
 """Browser pages for per-person compliance.
 
-- ``/people/login``: a person (human or member) signs in once with their API key.
+- ``/people/login``: a person (human or member) signs in once with their API key; the page also offers
+  "My key stopped working: email me a new link" (``POST /people/claim/resend``).
+- ``/people/claim``: opens a single-use key link. The page is static (a GET never consumes the link); its script
+  sends the URL fragment in a POST body and the key is shown once (``people_keylinks.claim``).
+- ``/people/orientation``: the security awareness orientation (``people_orientation``).
 - ``/me``: the signed-in person's own items; submit evidence, add a device.
 - ``/team`` and ``/team/<person_id>``: a manager's direct reports, their items and the
   review queue; a compliance admin sees every person here.
@@ -12,12 +16,14 @@ render it. Forms carry the CSRF token (``csrf_field``).
 
 import logging
 
-from flask import Blueprint, Response, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, Response, flash, g, jsonify, redirect, render_template, request, url_for
 
 from app.auth import login_session, logout_session, require_api_key, require_people_admin
 from app.models import db, PersonObligation, PersonRequirement, PersonSubmission, TeamMember
 from app.routes.people_api import submission_data
-from app.security import safe_next_url
+from app.security import csrf_exempt, render_markdown, safe_next_url
+from app.services import people_keylinks as keylinks
+from app.services import people_orientation as orient
 from app.services import people_permissions as perms
 from app.services import people_service as service
 from app.services import rate_limit, team_service
@@ -46,6 +52,82 @@ def login():
     if request.args.get("error") == "forbidden":
         error = "That page is not available to your account."
     return render_template("people/login.html", error=error, next_url=next_url)
+
+
+@people_bp.route("/people/claim/resend", methods=["POST"])
+def claim_resend():
+    """Email a new key link to a person the yearly re-keying deactivated (the answer never depends on the address)."""
+    next_url = url_for("people.me")
+    if not rate_limit.consume("claim_resend"):
+        return render_template("people/login.html", error="Too many requests. Try again later.",
+                               next_url=next_url), 429
+    notice = keylinks.request_resend(request.form.get("email", ""))
+    return render_template("people/login.html", error=None, notice=notice, next_url=next_url)
+
+
+@people_bp.route("/people/claim", methods=["GET", "POST"])
+@csrf_exempt
+def claim():
+    """Open a key link: GET shows a page whose script POSTs the URL fragment; POST consumes the link.
+
+    The token travels only in the POST body (never in a path, query string, log or audit row), authenticates
+    the request itself (hence no session CSRF token) and a GET consumes nothing. On success the key is in the
+    response once, the browser is signed in, and the reply is never cached.
+    """
+    if request.method == "GET":
+        return render_template("people/claim.html")
+    if not rate_limit.consume("claim"):
+        return jsonify({"error": "Too many attempts. Try again later."}), 429
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else request.form
+    token, previous = body.get("token"), body.get("previous_key")
+    result = keylinks.claim(token if isinstance(token, str) else "", previous if isinstance(previous, str) else None)
+    if result.refusal == "locked":
+        return jsonify({"error": "Too many wrong previous keys. This link is locked for a while: try again later."}), 429
+    if result.refusal == "previous_key":
+        return jsonify({"error": "As an administrator, enter the previous key you were using.",
+                        "previous_key_required": True}), 403
+    if result.refusal:
+        return jsonify({"error": keylinks.NEUTRAL_REFUSAL}), 410
+    login_session(result.member)
+    return jsonify({"name": result.member.name, "api_key": result.key,
+                    "orientation_url": url_for("people.orientation")})
+
+
+@people_bp.route("/people/orientation", methods=["GET", "POST"])
+@require_api_key
+def orientation():
+    """The security awareness orientation: read each section, tick it, accept the closing statement."""
+    actor = g.current_team_member
+    if not actor.is_person:
+        flash("This account holds no per-person items.", "error")
+        return redirect(url_for("admin.dashboard") if actor.is_compliance_admin else url_for("people.login"))
+    requirement, obligation, state = orient.state_of(actor)
+    if requirement is not None and obligation is None:
+        orient.ensure_obligation(actor)
+        requirement, obligation, state = orient.state_of(actor)
+    if requirement is None:
+        return render_template("people/orientation.html", applies=False, rendered=None), 200
+    if request.method == "POST":
+        try:
+            ticked = {int(v) for v in request.form.getlist("section") if v.isdigit()}
+            submission_id = orient.complete(actor, request.form.get("rendered_sha256", ""), ticked,
+                                                 request.form.get("accepted") == "true").id
+            db.session.commit()
+            service.confirm_stored(submission_id)
+        except service.PeopleError as exc:
+            db.session.rollback()
+            _report_error(exc)
+            return redirect(url_for("people.orientation"))
+        flash("Thank you: your security awareness orientation is complete.", "success")
+        return redirect(url_for("people.me"))
+    rendered = orient.render_for_use()
+    db.session.commit()  # the last good rendering is stored when the current one renders
+    return render_template(
+        "people/orientation.html", applies=True, rendered=rendered, satisfied=state is not None and
+        state["status"] == "satisfied", state=state, statement=orient.closing_statement(requirement),
+        preamble_html=render_markdown(rendered.preamble),
+        orientation_sections=[{"title": s["title"], "html": render_markdown(s["markdown"])} for s in rendered.sections])
 
 
 @people_bp.route("/people/logout", methods=["POST"])
@@ -196,8 +278,8 @@ def person(person_id):
                 if m.id != subject.id] if actor_scope.manage else []
     return render_template("people/person.html", person=subject, items=items, scope=actor_scope,
                            managers=managers, job_roles=service.known_job_roles(),
-                           issued_key=None, queue=[q for q in service.review_queue(actor)
-                                                   if q["person"]["id"] == subject.id])
+                           link_result=None, key_link=keylinks.summaries([subject.id]).get(subject.id),
+                           queue=[q for q in service.review_queue(actor) if q["person"]["id"] == subject.id])
 
 
 @people_bp.route("/team/<person_id>/items/<obligation_id>/submit", methods=["POST"])
@@ -266,7 +348,8 @@ def admin_people():
     actor = g.current_team_member
     matrix = service.compliance_matrix(actor)
     return render_template("people/admin_people.html", matrix=matrix, queue=service.review_queue(actor),
-                           requirements=PersonRequirement.query.count())
+                           requirements=PersonRequirement.query.count(),
+                           orientation_problems=orient.admin_problems())
 
 
 @people_bp.route("/admin/people/reconcile", methods=["POST"])
@@ -310,26 +393,36 @@ def admin_update_person(person_id):
 @require_api_key
 @require_people_admin
 def admin_issue_key(person_id):
-    """Issue a person a new API key; the page shows it once, in the response body only."""
+    """Send a person a single-use key link; the person's current key stops working at once.
+
+    The page shows no key: the link goes to the person's email on record (``people_keylinks``). Only when
+    no email is set up does the page show the link, once, for the admin to pass on privately.
+    """
     subject = db.session.get(TeamMember, person_id)
     if subject is None or not subject.is_person:
         flash("Person not found.", "error")
         return redirect(url_for("people.admin_people"))
+    actor = g.current_team_member
     try:
-        member = team_service.regenerate_key(person_id, actor=g.current_team_member)
+        result = keylinks.issue_and_deliver(subject, actor=actor)
     except team_service.AccountPermissionError as exc:
+        db.session.rollback()
         flash(str(exc), "error")
         return redirect(url_for("people.person", person_id=person_id)), 403
-    issued_key = member.issued_api_key  # shown once, below, whatever else fails
-    actor = g.current_team_member
+    except keylinks.KeyLinkError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("people.person", person_id=person_id))
+    member = db.session.get(TeamMember, person_id)
     actor_scope = perms.scope(actor, member)
     managers = [m for m in TeamMember.query.filter_by(role="human", is_active=True).order_by(TeamMember.name)
                 if m.id != member.id]
     try:
         items = service.obligations_for(actor, member)
     except service.PeopleError:
-        logger.exception("listing items after issuing a key failed")
+        logger.exception("listing items after issuing a key link failed")
         items = []
     return render_template("people/person.html", person=member, items=items,
                            scope=actor_scope, managers=managers, job_roles=service.known_job_roles(),
-                           issued_key=issued_key, queue=[])
+                           link_result=result, key_link=keylinks.summaries([member.id]).get(member.id),
+                           queue=[])

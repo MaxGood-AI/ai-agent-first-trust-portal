@@ -13,6 +13,7 @@ import base64
 import hashlib
 import hmac
 import io
+import os
 import json
 import logging
 import os
@@ -720,3 +721,43 @@ def test_provision_app_role_guards(pg_url):
             db_cmd.provision_app_role(pg_url, _url_as(pg_url, role, None))
     finally:
         _drop_role(pg_url, role)
+
+
+def test_people_rekey_runs_the_yearly_job_and_a_dry_run_writes_nothing(cli_db, pg_app):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import PeopleKeyClaim, PersonSubmission
+    from app.services import people_orientation
+    from tests.people_support import add_tests, load_requirements
+
+    pat = team_service.create_member("Pat Person", "pat@example.com", "member", person={"job_role": "sales"},
+                                     actor=team_service.OPERATOR)
+    load_requirements([{"id": "orientation", "name": "Orientation", "phase": "onboarding", "kind": "orientation",
+                        "subject": "once", "renew": {"every_days": 365}, "due": {"days_after_start": 0}}])
+    add_tests()
+    db.session.commit()
+    invoke(admin_cmd, ["people-reconcile"])
+    old = datetime.now(timezone.utc) - timedelta(days=366)
+    item = people_orientation.obligation_of(pat)
+    done = PersonSubmission(id="old-completion", obligation_id=item.id, submitted_by=pat.id, submitted_at=old,
+                            kind="orientation", review_status="pending")
+    db.session.add(done)
+    db.session.flush()
+    done.review_status, done.reviewed_by, done.reviewed_at = "approved", pat.id, old
+    db.session.commit()
+    code, out = invoke(admin_cmd, ["people-rekey", "--dry-run"])
+    report = json.loads(out)
+    assert code == 0 and report == {"dry_run": True, "would_rekey": 0, "person_ids": [], "skipped_no_email": 1,
+                      "skipped_last_admin": 0, "deferred": 0, "would_retry": 0, "given_up": 0}
+    assert "@" not in out and PeopleKeyClaim.query.count() == 0
+    code, out = invoke(admin_cmd, ["people-rekey"])
+    assert code == 0 and json.loads(out)["rekeyed"] == 0 and json.loads(out)["skipped_no_email"] == 1
+    assert PeopleKeyClaim.query.count() == 0  # no sender: nobody could receive the link, so nobody is re-keyed
+    os.environ["PEOPLE_REMINDER_EMAIL_FROM"] = "c@example.com"
+    os.environ["PORTAL_BASE_URL"] = "https://portal.example.com"
+    try:
+        code, out = invoke(admin_cmd, ["people-rekey", "--dry-run"])
+        assert json.loads(out) == {"dry_run": True, "would_rekey": 1, "person_ids": [pat.id], "skipped_no_email": 0,
+                            "skipped_last_admin": 0, "deferred": 0, "would_retry": 0, "given_up": 0}
+    finally:
+        del os.environ["PEOPLE_REMINDER_EMAIL_FROM"], os.environ["PORTAL_BASE_URL"]

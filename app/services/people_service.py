@@ -72,6 +72,8 @@ SYSTEM_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 DEVICE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$")
 # Statuses :func:`reconcile` leaves alone.
 FROZEN_STATUSES = ("waived",)
+# The review note of a failed check (an ``admin_record`` whose ``outcome`` is ``fail``).
+FAILED_CHECK_NOTE = "Check failed"
 
 
 class PeopleError(ValueError):
@@ -341,7 +343,8 @@ def evaluate(obligation, requirement, member, now=None, current_policies=None) -
     """The live state of an obligation, computed from its submissions and the date.
 
     Returns ``status``, ``due_at``, ``satisfied_until``, ``current_submission_id``,
-    ``pending_submission_id`` and ``self_attested``. A ``waived`` obligation keeps its status.
+    ``pending_submission_id``, ``self_attested`` and ``check_failed`` (the latest submission is a failed
+    check: it counts as failing while the person is active, due or not). A ``waived`` obligation keeps its status.
     """
     now = now or now_utc()
     # The freshness rule needs no file bytes: they stay in the database.
@@ -359,8 +362,11 @@ def evaluate(obligation, requirement, member, now=None, current_policies=None) -
                 until = deadline if until is None else min(until, deadline)
     pending = next((s for s in reversed(submissions) if s.review_status == "pending"), None)
     latest = submissions[-1] if submissions else None
+    check_failed = is_failed_check(latest)
     if obligation.status in FROZEN_STATUSES:
         status = obligation.status
+    elif check_failed:
+        status = "rejected"  # a failed check keeps the item open, whatever was approved before it
     elif latest_approved is not None and (until is None or until > now):
         status = "satisfied"
     elif latest is not None and latest.review_status == "pending":
@@ -382,7 +388,15 @@ def evaluate(obligation, requirement, member, now=None, current_policies=None) -
         "current_submission_id": latest_approved.id if latest_approved else None,
         "pending_submission_id": pending.id if pending else None,
         "self_attested": bool(latest_approved and latest_approved.review_status == "self_attested"),
+        "check_failed": check_failed,
     }
+
+
+def is_failed_check(submission) -> bool:
+    """True for an ``admin_record`` submission whose ``outcome`` field is ``fail``: a failed check."""
+    return bool(submission is not None and submission.kind == "admin_record"
+                and isinstance(submission.fields, dict)
+                and str(submission.fields.get("outcome") or "").strip().lower() == "fail")
 
 
 def is_overdue(state, now=None) -> bool:
@@ -658,6 +672,9 @@ def submit(actor, subject, obligation, data) -> PersonSubmission:
     actor_scope = perms.scope(actor, subject)
     if not actor_scope.view or not perms.may_see_requirement(actor_scope, requirement):
         raise PeopleError("not found", 404)
+    if requirement.kind == "orientation":
+        raise PeopleError("the security awareness orientation is completed by the person in the portal's "
+                          "orientation page", 409)
     if not perms.may_submit(actor_scope, requirement):
         raise PeopleError("this item can only be recorded by a compliance admin", 403)
     if obligation.status in ("not_applicable", "waived"):
@@ -693,7 +710,10 @@ def submit(actor, subject, obligation, data) -> PersonSubmission:
     db.session.add(submission)
     db.session.flush()  # a row always enters pending (the database refuses any other INSERT)
     if requirement.kind == "admin_record":
-        submission.review_status = "self_attested" if actor.id == subject.id else "approved"
+        if is_failed_check(submission):
+            submission.review_status, submission.review_note = "rejected", FAILED_CHECK_NOTE
+        else:
+            submission.review_status = "self_attested" if actor.id == subject.id else "approved"
         submission.reviewed_by, submission.reviewed_at = actor.id, now
     elif not possible_reviewers(requirement, subject, actor):
         submission.review_status = "self_attested"
@@ -925,8 +945,9 @@ def obligation_dict(actor_scope, obligation, requirement, subject, now=None, wit
         "overdue": is_overdue(state, now), "self_attested": state["self_attested"],
         "approver": rules.get("approver") or "manager",
         "visibility": rules.get("visibility") or "person_and_manager",
-        "can_submit": perms.may_submit(actor_scope, requirement)
+        "can_submit": perms.may_submit(actor_scope, requirement) and requirement.kind != "orientation"
         and obligation.status not in ("not_applicable", "waived"),
+        "check_failed": state["check_failed"],
     }
     if with_submissions:
         data["submissions"] = [submission_dict(s) for s in

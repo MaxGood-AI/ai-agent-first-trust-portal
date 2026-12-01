@@ -184,8 +184,8 @@ def test_the_export_and_the_key_page_work_for_a_human_admin(client, app_ctx):
     assert list(csv.DictReader(io.StringIO(export.get_data(as_text=True))))
     page = client.post(f"/admin/people/{sales.id}/api-key", headers=headers(admin))
     assert page.status_code == 200
-    new_key = db.session.get(TeamMember, sales.id).key_digest
-    assert new_key and new_key != ""
+    assert db.session.get(TeamMember, sales.id).key_digest is None  # no key: a single-use link instead
+    assert b"issued-key-value" in page.data and b"/people/claim#" in page.data
 
 
 # --- M3: device limits, removal and waivers ---

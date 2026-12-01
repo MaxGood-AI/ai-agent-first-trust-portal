@@ -17,6 +17,7 @@ class PeopleReminderEpisode(db.Model):
     """
     __tablename__ = "people_reminder_episodes"
     __table_args__ = (
+        db.CheckConstraint("resume_step IS NULL OR resume_step IN (2, 3)", name="ck_people_reminder_episodes_resume_step"),
         db.Index("ix_people_reminder_episodes_recipient", "recipient_id"),
         db.Index("uq_people_reminder_episodes_one_open", "recipient_id", unique=True,
                  postgresql_where=db.text("ended_at IS NULL"), sqlite_where=db.text("ended_at IS NULL")),
@@ -26,6 +27,7 @@ class PeopleReminderEpisode(db.Model):
     recipient_id = db.Column(db.String(36), db.ForeignKey("team_members.id"), nullable=False)
     started_at = db.Column(db.DateTime(timezone=True), nullable=False)
     ended_at = db.Column(db.DateTime(timezone=True))
+    resume_step = db.Column(db.SmallInteger)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=_now)
 
 

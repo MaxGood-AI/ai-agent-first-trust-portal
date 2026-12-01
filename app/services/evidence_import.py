@@ -5,12 +5,12 @@ from a git host) with this layout, which a git source reads by default
 (:data:`DEFAULT_EVIDENCE_MAPPINGS`)::
 
     controls.json  systems.json  tests.json  policy-index.json  vendors.json
-    risk-register.json  people-requirements.json  evidence/evidence-index.json
+    risk-register.json  people-requirements.json  orientation.md  evidence/evidence-index.json
     pentest-evidence/layer<N>/*.json
     decision-logs/<timestamp>_<session-id>.jsonl   (+ optional <stem>.meta.json)
 
-The seven files from ``controls.json`` to ``people-requirements.json`` are the
-authored datasets (:data:`AUTHORED_EVIDENCE_MAPPINGS`,
+The files from ``controls.json`` to ``orientation.md`` (the one Markdown file: a text dataset
+whose loader imports the text itself) are the authored datasets (:data:`AUTHORED_EVIDENCE_MAPPINGS`,
 :data:`DEFAULT_DATASETS`). ``cli import`` reads them by default, and the
 evidence index, pentest evidence and decision logs when they are named
 (``--dataset evidence``, ``--dataset pentest-findings``,
@@ -180,12 +180,12 @@ def is_deadlock(exc) -> bool:
 
 DATASET_ORDER = [
     "controls", "systems", "tests", "policies", "vendors", "evidence",
-    "risk-register", "people-requirements", "pentest-findings",
+    "risk-register", "people-requirements", "people-orientation", "pentest-findings",
 ]
 
 # The authored datasets: what ``cli import`` reads by default (in DATASET_ORDER).
 DEFAULT_DATASETS = ["controls", "systems", "tests", "policies", "vendors", "risk-register",
-                    "people-requirements"]
+                    "people-requirements", "people-orientation"]
 
 # Repository path pattern → kind. ``*`` does not cross ``/``; ``**`` does.
 # ``dataset:<name>`` kinds go to import_dataset_file(name, ...); ``decision_log``
@@ -201,6 +201,7 @@ AUTHORED_EVIDENCE_MAPPINGS = [
     {"pattern": "vendors.json", "kind": "dataset:vendors"},
     {"pattern": "risk-register.json", "kind": "dataset:risk-register"},
     {"pattern": "people-requirements.json", "kind": "dataset:people-requirements"},
+    {"pattern": "orientation.md", "kind": "dataset:people-orientation"},
 ]
 # A git source's defaults: every kind of the evidence repository layout.
 DEFAULT_EVIDENCE_MAPPINGS = AUTHORED_EVIDENCE_MAPPINGS + [
@@ -972,6 +973,16 @@ def _import_parsed(loader, path, parsed, ctx, previous=None):
 # Public API
 # --------------------------------------------------------------------------
 
+def _import_text_file(loader, path, data, ctx) -> ImportCounts:
+    """Import a text dataset (``loader.text_dataset``): the loader takes the file's text itself."""
+    if not isinstance(data, (bytes, bytearray, str)):
+        raise ValueError(f"{path}: unsupported data type {type(data).__name__}")
+    counts = loader.import_text(path, data, ctx)
+    if not ctx.dry_run:
+        db.session.flush()
+    return counts
+
+
 def merges_changes(dataset: str) -> bool:
     """True when ``dataset`` is imported as a three-way merge (see the module docstring)."""
     return bool(getattr(_loader_for(dataset), "three_way_merge", False))
@@ -993,6 +1004,8 @@ def import_dataset_file(dataset: str, path: str, data, *, dry_run: bool = False,
     if namespace == STORE_NAMESPACE:
         raise ValueError("the evidence store's namespace is written only by the evidence store's sync")
     loader = _loader_for(dataset)
+    if getattr(loader, "text_dataset", False):
+        return _import_text_file(loader, path, data, ImportContext(dry_run=dry_run, namespace=namespace))
     parsed = _parse_json(path, data)
     before = None
     if previous is not None and getattr(loader, "three_way_merge", False):
@@ -1069,7 +1082,10 @@ def import_loader_from_directory(loader, data_dir, *, dry_run=False, ctx=None, l
         try:
             with open(os.path.join(data_dir, path), "rb") as fh:
                 raw = fh.read()
-            file_counts = _import_parsed(loader, path, _parse_json(path, raw), ctx)
+            if getattr(loader, "text_dataset", False):
+                file_counts = _import_text_file(loader, path, raw, ctx)
+            else:
+                file_counts = _import_parsed(loader, path, _parse_json(path, raw), ctx)
             if not dry_run:
                 db.session.commit()
         except Exception as exc:  # one bad file must not stop the import

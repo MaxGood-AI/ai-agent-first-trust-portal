@@ -1,0 +1,22 @@
+{# The key-link state of one person (person.html) and, after an issue, the outcome. Never a key. #}
+{% if link_result %}
+<div class="flash success key-link-result">
+    {% if link_result.delivery == 'link' %}
+    <p>No email is set up, so no email was sent. Pass this single-use link to <strong>{{ person.name }}</strong> privately
+        (it is shown only once, works once and expires in 24 hours). The previous key no longer works.</p>
+    <p><code class="issued-key-value" id="key-link">{{ link_result.link }}</code></p>
+    {% elif link_result.error %}
+    <p>The email to <strong>{{ person.name }}</strong> could not be sent ({{ link_result.error }}). The previous key no longer works.
+        Use &ldquo;Send a new key link&rdquo; to try again.</p>
+    {% else %}
+    <p>A single-use key link was emailed to <strong>{{ person.name }}</strong>. It expires in 24 hours and works once.
+        The previous key no longer works.</p>
+    {% endif %}
+</div>
+{% endif %}
+{% if key_link %}
+<p class="text-muted" id="key-link-state">Key link: {{ key_link.state }}
+    {% if key_link.sent_at %} &middot; sent {{ key_link.sent_at.strftime('%Y-%m-%d %H:%M') }} UTC{% endif %}
+    &middot; expires {{ key_link.expires_at.strftime('%Y-%m-%d %H:%M') }} UTC
+    &middot; {% if key_link.claimed_at %}claimed {{ key_link.claimed_at.strftime('%Y-%m-%d %H:%M') }} UTC{% else %}not claimed{% endif %}</p>
+{% endif %}

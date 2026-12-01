@@ -23,6 +23,20 @@
 </div>
 {% endif %}
 
+{% if link_result %}
+<div class="flash success key-link-result">
+    <p>{{ issued_message }}</p>
+    {% if link_result.delivery == 'link' %}
+    <p>No email is set up, so none was sent. Pass this single-use link to <strong>{{ issued_member.name }}</strong> privately; it is shown only once, works once and expires in 24 hours:</p>
+    <p><code class="issued-key-value" id="key-link">{{ link_result.link }}</code></p>
+    {% elif link_result.error %}
+    <p>The email to <strong>{{ issued_member.name }}</strong> could not be sent ({{ link_result.error }}). Use &ldquo;Send a new link&rdquo; to try again.</p>
+    {% else %}
+    <p>A single-use key link was emailed to <strong>{{ issued_member.name }}</strong>. It expires in 24 hours and works once.</p>
+    {% endif %}
+</div>
+{% endif %}
+
 <h2>Add Team Member</h2>
 <form method="POST" action="{{ url_for('admin.create_team_member') }}" class="team-form">
     {{ csrf_field() }}
@@ -89,6 +103,7 @@
             <th>Company</th>
             <th>Admin</th>
             <th>API Key</th>
+            {% if show_people %}<th>Key link</th>{% endif %}
             <th>Expires</th>
             <th>Status</th>
             <th>Actions</th>
@@ -105,11 +120,16 @@
             <td>{{ "Yes" if member.is_compliance_admin else "No" }}</td>
             <td>
                 {% if not member.has_usable_key or member.key_rotation_required %}
-                    <strong class="key-missing">No key &mdash; regenerate</strong>
+                    <strong class="key-missing">No key{% if member.role in ('human', 'member') %} &mdash; send a new link{% else %} &mdash; regenerate{% endif %}</strong>
                 {% else %}
                     <code title="Fingerprint of the key's SHA-256 digest">{{ member.key_fingerprint[:8] }}</code>
                 {% endif %}
             </td>
+            {% if show_people %}<td>
+                {% set link = (key_links or {}).get(member.id) %}
+                {% if link %}{{ link.state }}{% if link.sent_at %}, sent {{ link.sent_at.strftime('%Y-%m-%d %H:%M') }}{% endif %}<br>
+                <span class="text-muted">expires {{ link.expires_at.strftime('%Y-%m-%d %H:%M') }}; {% if link.claimed_at %}claimed {{ link.claimed_at.strftime('%Y-%m-%d %H:%M') }}{% else %}not claimed{% endif %}</span>{% endif %}
+            </td>{% endif %}
             <td>{{ member.expires_at.strftime('%Y-%m-%d') if member.expires_at else 'Never' }}</td>
             <td>
                 {% if not member.is_active %}
@@ -124,7 +144,7 @@
                 {% if member.is_active %}
                 <form method="POST" action="{{ url_for('admin.regenerate_team_member_key', member_id=member.id) }}" style="display:inline">
                     {{ csrf_field() }}
-                    <button type="submit" class="btn-small">Regenerate Key</button>
+                    <button type="submit" class="btn-small">{% if member.role in ('human', 'member') %}Send a new link{% else %}Regenerate Key{% endif %}</button>
                 </form>
                 <form method="POST" action="{{ url_for('admin.deactivate_team_member', member_id=member.id) }}" style="display:inline">
                     {{ csrf_field() }}

@@ -52,7 +52,7 @@ from flask import current_app, g, jsonify, redirect, request, session, url_for
 
 from app.models import db, TeamMember
 from app.models.team_member import ROLES as KNOWN_ROLES
-from app.services import people_permissions
+from app.services import people_orientation, people_permissions
 
 SESSION_MEMBER_KEY = "member_id"
 SESSION_FINGERPRINT_KEY = "key_fp"
@@ -95,6 +95,7 @@ MEMBER_ALLOWED_ENDPOINTS = frozenset({
     "people.me_device",
     "people.me_file",
     "people.logout",
+    "people.orientation",
 })
 
 
@@ -283,9 +284,30 @@ def require_api_key(f):
                 return _login_redirect("forbidden")
             return jsonify({"error": "Member access is limited to your own compliance items"}), 403
 
+        gated = _orientation_gate(member, via_header)
+        if gated is not None:
+            return gated
+
         g.current_team_member = member
         return f(*args, **kwargs)
     return decorated
+
+
+def _orientation_gate(member, via_header):
+    """The response that sends a person with an outstanding orientation to it, or None.
+
+    Only a ``human`` or ``member`` account is gated, never an agent or report access key. Pages redirect to
+    ``/people/orientation``; every API call answers 403 with that URL. Sign-out and the orientation itself
+    stay reachable (``people_orientation.GATE_EXEMPT_ENDPOINTS``); ``/api/health`` needs no key at all.
+    """
+    if not member.is_person or request.endpoint in people_orientation.GATE_EXEMPT_ENDPOINTS:
+        return None
+    if not people_orientation.gate_applies(member):
+        return None
+    if _is_browser_request() and not via_header and not request.path.startswith("/api/"):
+        return redirect(url_for("people.orientation"))
+    return jsonify({"error": people_orientation.GATE_ERROR,
+                    "orientation_url": url_for("people.orientation", _external=True)}), 403
 
 
 def require_admin(f):

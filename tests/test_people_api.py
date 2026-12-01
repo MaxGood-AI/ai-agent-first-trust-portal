@@ -199,6 +199,22 @@ def test_admin_only_endpoints_refuse_everyone_else(client, app_ctx):
         assert client.get("/api/people/export", headers=h).status_code == 403
 
 
+def claim_key(link):
+    """Claim a single-use link (as the person's browser does) and return the key."""
+    from tests.conftest import raw_client
+
+    token = link.split("#", 1)[1]
+    response = raw_client(link_app()).post("/people/claim", json={"token": token})
+    assert response.status_code == 200
+    return response.get_json()["api_key"]
+
+
+def link_app():
+    from flask import current_app
+
+    return current_app._get_current_object()
+
+
 def test_admin_creates_and_updates_people(client, app_ctx):
     admin, manager = app_ctx.people["admin"], app_ctx.people["manager"]
     h = headers(admin)
@@ -207,9 +223,11 @@ def test_admin_creates_and_updates_people(client, app_ctx):
         "start_date": "2026-03-01", "systems": ["git"]})
     assert created.status_code == 201
     body = created.get_json()
-    assert body["role"] == "member" and len(body["api_key"]) == 43 and body["systems"] == ["git"]
-    new_key = {"X-API-Key": body["api_key"]}
-    mine = items(client, type("K", (), {"issued_api_key": body["api_key"]}))
+    assert body["role"] == "member" and "api_key" not in body and body["systems"] == ["git"]
+    assert body["key_link"]["delivery"] == "link" and body["key_link"]["link"].count("/people/claim#") == 1
+    first_key = claim_key(body["key_link"]["link"])
+    new_key = {"X-API-Key": first_key}
+    mine = items(client, type("K", (), {"issued_api_key": first_key}))
     assert ("mfa", "git") in mine and ("mfa", "cloud") not in mine
     assert client.get("/api/me/obligations", headers=new_key).status_code == 200
     for payload, status in [({}, 400), ({"name": "a"}, 400), ({"name": "a", "email": "b@e.c", "role": "agent"}, 400),
@@ -219,12 +237,13 @@ def test_admin_creates_and_updates_people(client, app_ctx):
     assert client.post("/api/people", headers=h, data="x").status_code == 400
     updated = client.put(f"/api/people/{body['id']}", headers=h, json={"job_role": "sales", "systems": None})
     assert updated.status_code == 200 and updated.get_json()["job_role"] == "sales"
-    assert ("mfa", "crm") in items(client, type("K", (), {"issued_api_key": body["api_key"]}))
+    assert ("mfa", "crm") in items(client, type("K", (), {"issued_api_key": first_key}))
     assert client.put(f"/api/people/{body['id']}", headers=h, json={"manager_id": body["id"]}).status_code == 400
     assert client.put("/api/people/nope", headers=h, json={}).status_code == 404
     assert client.put(f"/api/people/{body['id']}", headers=h, data="x").status_code == 400
     rekey = client.post(f"/api/people/{body['id']}/api-key", headers=h)
-    assert rekey.status_code == 200 and rekey.get_json()["api_key"] != body["api_key"]
+    assert rekey.status_code == 200 and "api_key" not in rekey.get_json()
+    assert rekey.get_json()["key_link"]["link"].count("/people/claim#") == 1
     assert client.get("/api/me/obligations", headers=new_key).status_code == 401
     assert client.post("/api/people/nope/api-key", headers=h).status_code == 404
 

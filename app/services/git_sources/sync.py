@@ -747,7 +747,8 @@ def _attribute_writes() -> None:
 
 
 # Dataset kinds whose import changes what the per-person items and their tests should show.
-PEOPLE_DATASET_KINDS = ("dataset:people-requirements", "dataset:tests", "dataset:policies")
+PEOPLE_DATASET_KINDS = ("dataset:people-requirements", "dataset:people-orientation", "dataset:tests",
+                        "dataset:policies")
 
 
 def _reconcile_people() -> None:

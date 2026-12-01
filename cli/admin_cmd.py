@@ -73,6 +73,10 @@ git working tree is refused. Nothing a command prints (stdout) or logs
 ``python -m cli people-remind [--dry-run]``
     Run the escalating compliance reminders now (``app.services.people_reminders``): the same run the
     scheduler leader makes hourly. ``--dry-run`` prints who would get what and writes and sends nothing.
+``python -m cli people-rekey [--dry-run]``
+    Run the yearly re-keying now (``app.services.people_keylinks.yearly_rekey``): the same run the scheduler
+    leader makes hourly. ``--dry-run`` prints the ids and count of the people who would be re-keyed and writes
+    and sends nothing.
 ``python -m cli people-revoke-member-keys``
     Revoke the API key of every ``member`` account (a person is re-keyed afterwards with
     ``POST /api/people/<id>/api-key``). Member key digests live in ``team_members.member_key_hash``,
@@ -155,6 +159,8 @@ def add_parsers(subparsers) -> None:
     arm.add_argument("--note", default=None, help="Why the witness is armed (at most 500 characters)")
     subparsers.add_parser("audit-publish-head", help="Publish the audit chain head to the witness bucket now")
     subparsers.add_parser("people-reconcile", help="Recompute per-person compliance items and roll the tests up")
+    rekey = subparsers.add_parser("people-rekey", help="Run the yearly re-keying now")
+    rekey.add_argument("--dry-run", action="store_true", help="Report who would be re-keyed; write and send nothing")
     remind = subparsers.add_parser("people-remind", help="Run the escalating compliance reminders now")
     remind.add_argument("--dry-run", action="store_true", help="Report who would get what; send and record nothing")
     subparsers.add_parser("people-revoke-member-keys",
@@ -642,6 +648,12 @@ def run(args, out=sys.stdout) -> int:
             report = people_reminders.run(dry_run=args.dry_run)
             out.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
             return 0 if report["status"] == "ok" else 1
+
+        if args.command == "people-rekey":
+            from app.services import people_keylinks
+
+            out.write(json.dumps(people_keylinks.yearly_rekey(dry_run=args.dry_run), indent=2, sort_keys=True) + "\n")
+            return 0
 
         if args.command == "people-revoke-member-keys":
             from app.services import team_service

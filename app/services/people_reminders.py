@@ -78,6 +78,7 @@ from app.services import people_service
 
 logger = logging.getLogger(__name__)
 
+RESUME_WINDOW = timedelta(days=14)
 RUN_INTERVAL_SECONDS = 60 * 60
 RUN_BUDGET_SECONDS = 240
 LOCK_CLASS = 8153
@@ -119,11 +120,26 @@ def discord_webhook() -> str | None:
     return value.strip() if value and value.strip().lower().startswith("https://") else None
 
 
+def valid_base(url) -> bool:
+    """True for an ``https://`` address, or ``http://`` for ``localhost`` and ``127.0.0.1`` only."""
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(str(url))
+        return bool(parts.hostname) and (parts.scheme == "https" or (
+            parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1")))
+    except ValueError:
+        return False
+
+
 def base_url() -> str | None:
+    """The portal's public address from ``PORTAL_BASE_URL`` when it is https (http only for localhost), else None:
+    no link is built, or sent, on another address."""
     from app.runtime_config import env
 
     value = env("PORTAL_BASE_URL")
-    return value.strip().rstrip("/") if value and value.strip().lower().startswith(("https://", "http://")) else None
+    value = value.strip().rstrip("/") if value else ""
+    return value if valid_base(value) else None
 
 
 def company_name() -> str:
@@ -312,6 +328,7 @@ class Action:
     step: int
     episode: PeopleReminderEpisode | None = None
     email_failing: bool = False
+    resume: int | None = None  # a resumed episode's one email: the step the escalation continues at
 
 
 def _sent(row) -> bool:
@@ -331,9 +348,20 @@ def _sent_at(row) -> datetime:
     return people_service.as_utc(row.sent_at or row.claimed_at)
 
 
-def plan_for(standing, start, sends, now, email_on) -> list:
-    """The actions due for one recipient: at most one email step and, from +48 hours, the naming."""
+def plan_for(standing, start, sends, now, email_on, resume=None) -> list:
+    """The actions due for one recipient: at most one email step and, from +48 hours, the naming.
+
+    ``resume`` (2 or 3) is the step a resumed episode continues from (``resume_step_for``): no email repeats
+    a step already sent, step 3 follows 24 hours after a resume at step 2 and starts at once after a resume at 3.
+    """
     actions = []
+    if resume:
+        first = sends.get(1)  # the resumed episode's one email (no step 1 or 2 is repeated)
+        if email_on and now >= start and (first is None or first.status == "failed"):
+            actions.append(Action("email", standing, start, 1, resume=resume))
+        if resume >= 3 or now >= start + (STEP3_AFTER - STEP2_AFTER):
+            actions.append(Action("named", standing, start, 3))
+        return actions
     first, second = sends.get(1), sends.get(2)
     first_settled = _sent(first) or _failing(first, now)
     if email_on:
@@ -359,12 +387,13 @@ def _day(moment) -> str:
     return people_service.as_utc(moment).date().isoformat()
 
 
-def email_subject(step, company) -> str:
-    return (f"Warning: overdue compliance items at {company}" if step == 2
+def email_subject(step, company, resume=None) -> str:
+    warning = step == 2 or (resume is not None and resume >= 2)
+    return (f"Warning: overdue compliance items at {company}" if warning
             else f"Overdue compliance items at {company}")
 
 
-def email_body(step, standing, base) -> str:
+def email_body(step, standing, base, resume=None) -> str:
     login = f"{base}{LOGIN_PATH}" if base else f"the portal's {LOGIN_PATH} page"
     team = f"{base}{TEAM_PATH}" if base else f"the portal's {TEAM_PATH} page"
     lines = [f"Hello {_line(standing.recipient.name)},", ""]
@@ -386,7 +415,13 @@ def email_body(step, standing, base) -> str:
         lines += [f"- {e.name} for {e.person_name} (due {_day(e.due_at)}, submitted {_day(e.submitted_at)})"
                   for e in standing.reviews]
         lines.append("")
-    if step == 2:
+    if resume:
+        lines += [f"This is the same escalation as before, not a new one: it continues at step {resume}"
+                  + (" (the recipient is named in the hourly team post)." if resume >= 3 else
+                     " (the next step is being named in the hourly team post)."), ""]
+        if resume >= 2:
+            lines += [WARNING_SENTENCE, ""]
+    elif step == 2:
         lines += [WARNING_SENTENCE, ""]
     lines.append(f"Sign in to complete them: {login}")
     if standing.reviews or standing.records or standing.stuck:
@@ -522,6 +557,42 @@ def _finish(row, error, now):
 # A run
 # --------------------------------------------------------------------------
 
+def _reached_step(episode, sends, now) -> int:
+    """The highest escalation step ``episode`` reached: 1, 2 or 3 (a resumed episode starts at its resume step)."""
+    reached = episode.resume_step or 1
+    start = people_service.as_utc(episode.started_at)
+    end = people_service.as_utc(episode.ended_at) or now
+    no_email = email_sender() is None
+    if _sent(sends.get(2)) or (no_email and end >= start + STEP2_AFTER):
+        reached = max(reached, 2)
+    posts = PeopleReminderSend.query.filter(
+        PeopleReminderSend.channel == "discord", PeopleReminderSend.slot >= start - timedelta(hours=1),
+        PeopleReminderSend.slot <= end).all()  # only the posts of this episode's time, never every send
+    named = any(episode.recipient_id in (row.posted_ids or []) and start <= people_service.as_utc(row.slot) <= end
+                for row in posts)
+    if named or (end >= start + STEP3_AFTER and (_sent(sends.get(2)) or no_email)):
+        reached = 3
+    return reached
+
+
+def resume_step_for(recipient_id, now):
+    """2 or 3 when a new episode for ``recipient_id`` resumes the previous one's escalation, else None.
+
+    An episode that opens within ``RESUME_WINDOW`` (14 days) of the end of the recipient's previous episode
+    resumes at the step that episode reached when it reached step 2 or 3; after 14 days with nothing
+    outstanding, or when the previous episode never got past step 1, a new episode starts at step 1.
+    """
+    previous = (PeopleReminderEpisode.query.filter(PeopleReminderEpisode.recipient_id == recipient_id,
+                                                   PeopleReminderEpisode.ended_at.isnot(None))
+                .order_by(PeopleReminderEpisode.ended_at.desc()).first())
+    if previous is None or now - people_service.as_utc(previous.ended_at) > RESUME_WINDOW:
+        return None
+    sends = {row.step: row for row in PeopleReminderSend.query.filter_by(
+        episode_id=previous.id, channel="email").all()}
+    reached = _reached_step(previous, sends, now)
+    return reached if reached in (2, 3) else None
+
+
 def _sync_episodes(standings, now, write):
     """Open an episode for each recipient with something outstanding and close the rest.
 
@@ -541,7 +612,8 @@ def _sync_episodes(standings, now, write):
             started += 1
             if write:
                 episodes[recipient_id] = PeopleReminderEpisode(
-                    id=str(uuid.uuid4()), recipient_id=recipient_id, started_at=standing.start, created_at=now)
+                    id=str(uuid.uuid4()), recipient_id=recipient_id, started_at=standing.start, created_at=now,
+                    resume_step=resume_step_for(recipient_id, now))
                 db.session.add(episodes[recipient_id])
     if write:
         db.session.commit()
@@ -601,7 +673,8 @@ def _run_locked(now, dry_run, send_email, post_discord, budget_seconds) -> dict:
         who = {"recipient_id": recipient_id, "name": _line(standing.recipient.name)}
         if email_on and not _sent(sends.get(2)) and (_failing(sends.get(1), now) or _failing(sends.get(2), now)):
             report["email_failures"]["failing_over_24h"].append(who)
-        for action in plan_for(standing, start, sends, now, email_on):
+        resume = episode.resume_step if episode is not None else resume_step_for(recipient_id, now)
+        for action in plan_for(standing, start, sends, now, email_on, resume):
             if action.kind == "named":
                 named.append((standing, start, action.email_failing))
                 continue
@@ -649,8 +722,8 @@ def _send_one(entry, episode, standing, action, sender, base, company, send_emai
     try:
         if not valid_address(standing.recipient.email):
             raise ValueError("InvalidAddress")
-        send_email(sender, standing.recipient.email, email_subject(action.step, company),
-                   email_body(action.step, standing, base))
+        send_email(sender, standing.recipient.email, email_subject(action.step, company, action.resume),
+                   email_body(action.step, standing, base, action.resume))
     except Exception as exc:  # noqa: BLE001 - recorded by error code; the next run tries again
         error = exc
         logger.warning("people_reminder_email_failed step=%s error=%s", action.step, error_code(exc))

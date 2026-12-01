@@ -84,7 +84,7 @@ def authorize_account_change(actor, *, role=None, target=None, grants_admin=Fals
 
 
 def create_member(name, email, role, is_compliance_admin=False, company=None, expires_at=None,
-                  person=None, *, actor):
+                  person=None, *, actor, issue_key=True):
     """Create a new team member and issue its API key (returned once).
 
     ``person`` (a dict) sets the per-person fields (``job_role``, ``manager_id``, ``start_date``,
@@ -93,13 +93,15 @@ def create_member(name, email, role, is_compliance_admin=False, company=None, ex
     ``actor`` is the member making the change (``AccountPermissionError`` when not permitted,
     see :func:`authorize_account_change`) and has no default: the CLI and the first-admin
     bootstrap pass ``OPERATOR`` explicitly, a missing or None actor is refused. A new person gets their items at once (``reconcile`` for that person).
+    ``issue_key=False`` creates the account with no key (``key_rotation_required``): the Team Members page
+    then sends the person a single-use key link (``people_keylinks``) and no key is ever shown.
     """
     if role not in ROLES:
         raise ValueError(f"role must be one of {ROLES}")
     authorize_account_change(actor, role=role, grants_admin=bool(is_compliance_admin))
     if role == "member" and is_compliance_admin:
         raise ValueError("a member cannot be a compliance admin")
-    api_key = generate_api_key()
+    api_key = generate_api_key() if issue_key else None
     member = TeamMember(
         id=str(uuid.uuid4()),
         name=name,
@@ -108,8 +110,9 @@ def create_member(name, email, role, is_compliance_admin=False, company=None, ex
         is_compliance_admin=is_compliance_admin,
         company=company,
         expires_at=expires_at,
+        key_rotation_required=not issue_key,
     )
-    member.set_key_digest(hash_api_key(api_key))
+    member.set_key_digest(hash_api_key(api_key) if issue_key else None)
     if person:
         from app.services import people_service
 
@@ -239,6 +242,7 @@ def deactivate_member(member_id, *, actor):
         db.session.rollback()
         raise LastAdminError(message)
     member.is_active = False
+    _invalidate_claims(member.id)
     if member.is_person and member.end_date is None:
         member.end_date = datetime.now(timezone.utc).date()
     db.session.commit()
@@ -260,9 +264,17 @@ def regenerate_key(member_id, *, actor):
     api_key = generate_api_key()
     member.set_key_digest(hash_api_key(api_key))
     member.key_rotation_required = False
+    _invalidate_claims(member.id)
     db.session.commit()
     member.issued_api_key = api_key
     return member
+
+
+def _invalidate_claims(member_id):
+    """A key issued another way ends every unclaimed key link of the member (the caller commits)."""
+    from app.services import people_keylinks
+
+    people_keylinks.revoke_claims(member_id)
 
 
 def list_report_access_members():
@@ -329,8 +341,10 @@ def revoke_member_keys() -> int:
     this command; it remains the way to end every member's access at once
     (``python -m cli people-revoke-member-keys``).
     """
-    members = TeamMember.query.filter_by(role="member").filter(db.or_(
-        TeamMember.api_key_hash.isnot(None), TeamMember.member_key_hash.isnot(None))).all()
+    everyone = TeamMember.query.filter_by(role="member").all()
+    for member in everyone:  # a member with no key but an unclaimed link is revoked too
+        _invalidate_claims(member.id)
+    members = [m for m in everyone if m.api_key_hash is not None or m.member_key_hash is not None]
     for member in members:
         member.api_key_hash = member.member_key_hash = None
         member.key_rotation_required = True

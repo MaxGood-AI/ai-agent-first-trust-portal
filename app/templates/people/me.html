@@ -19,7 +19,7 @@
 {% if phase_items %}
 <h2>{{ phase|capitalize }}</h2>
 {% for item in phase_items %}
-{{ item_card(item, url_for(submit_url, obligation_id=item.id), file_url) }}
+{{ item_card(item, url_for(submit_url, obligation_id=item.id), file_url, own=true) }}
 {% endfor %}
 {% endif %}
 {% else %}

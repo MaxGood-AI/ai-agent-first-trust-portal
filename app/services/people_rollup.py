@@ -406,9 +406,10 @@ def _summarise(entries, now):
     from app.services import people_service as service
 
     total = len(entries)
-    late = [service.is_overdue(state, now) for _, state, _ in entries]
+    late = [service.is_overdue(state, now) or bool(state.get("check_failed")) for _, state, _ in entries]
     current = sum(1 for _, state, _ in entries if state["status"] == "satisfied")
     overdue = sum(late)
+    failed = sum(1 for _, state, _ in entries if state.get("check_failed"))
     pending = sum(1 for (_, state, _), is_late in zip(entries, late)
                   if state["status"] == "pending_review" and not is_late)
     self_attested = sum(1 for _, state, _ in entries if state["status"] == "satisfied" and state["self_attested"])
@@ -416,8 +417,10 @@ def _summarise(entries, now):
     text = f"{current} of {total} applicable items current"
     if self_attested:
         text += f" ({self_attested} self-attested)"
-    if overdue:
-        text += f"; {overdue} overdue"
+    if overdue - failed:
+        text += f"; {overdue - failed} overdue"
+    if failed:
+        text += f"; {failed} failed check" + ("s" if failed > 1 else "")
     if pending:
         text += f"; {pending} awaiting review"
     if not_due:

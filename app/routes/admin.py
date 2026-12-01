@@ -22,7 +22,7 @@ from app.auth import (
 )
 from app.routes.crud import column_errors
 from app.security import is_http_url, safe_next_url, url_fields_error
-from app.services import people_permissions, people_service, rate_limit, team_service
+from app.services import people_keylinks, people_permissions, people_service, rate_limit, team_service
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -197,7 +197,8 @@ def team_management():
     """Team member management view."""
     members = team_service.list_members(include_inactive=True)
     return render_template("admin/team_members.html", members=members, job_roles=people_service.known_job_roles(),
-                           show_people=people_permissions.is_admin(g.current_team_member))
+                           show_people=people_permissions.is_admin(g.current_team_member),
+                           key_links=people_keylinks.summaries([m.id for m in members]))
 
 
 @admin_bp.route("/team", methods=["POST"])
@@ -239,6 +240,11 @@ def create_team_member():
             flash("Invalid expiry date format.", "error")
             return redirect(url_for("admin.team_management"))
 
+    if role in ("human", "member"):
+        problem = people_keylinks.delivery_problem(email)  # before the account exists
+        if problem:
+            flash(problem, "error")
+            return redirect(url_for("admin.team_management"))
     try:
         member = team_service.create_member(
             name, email, role,
@@ -247,6 +253,7 @@ def create_team_member():
             expires_at=expires_at,
             person=person,
             actor=g.current_team_member,
+            issue_key=role not in ("human", "member"),
         )
     except team_service.AccountPermissionError as exc:
         db.session.rollback()
@@ -256,6 +263,8 @@ def create_team_member():
         db.session.rollback()
         flash(str(exc), "error")
         return redirect(url_for("admin.team_management"))
+    if member.role in ("human", "member"):
+        return _issue_key_link(member, f"Created {member.name}.")
     return _render_issued_key(member, f"Created {member.name}.")
 
 
@@ -284,7 +293,24 @@ def deactivate_team_member(member_id):
 @require_api_key
 @require_admin
 def regenerate_team_member_key(member_id):
-    """Generate a new API key for a team member."""
+    """Generate a new API key for an agent, or send a human or member a single-use key link.
+
+    A human or member account is never shown a key here: its current key stops working at once and a link
+    goes to the person's email (``people_keylinks``); the link itself is shown once only when no email is
+    set up.
+    """
+    target = db.session.get(TeamMember, member_id)
+    if target is not None and target.role in ("human", "member"):
+        try:
+            return _issue_key_link(target, f"Sent a new key link for {target.name}; the previous key no longer works.")
+        except team_service.AccountPermissionError as exc:
+            db.session.rollback()
+            flash(str(exc), "error")
+            return redirect(url_for("admin.team_management")), 403
+        except people_keylinks.KeyLinkError as exc:
+            db.session.rollback()
+            flash(str(exc), "error")
+            return redirect(url_for("admin.team_management"))
     try:
         member = team_service.regenerate_key(member_id, actor=g.current_team_member)
     except team_service.AccountPermissionError as exc:
@@ -294,6 +320,25 @@ def regenerate_team_member_key(member_id):
         flash("Team member not found.", "error")
         return redirect(url_for("admin.team_management"))
     return _render_issued_key(member, f"Issued a new API key for {member.name}; the previous key no longer works.")
+
+
+def _issue_key_link(member, message):
+    """Send ``member`` a single-use key link and render the Team Members page with its outcome (no key)."""
+    try:
+        result = people_keylinks.issue_and_deliver(member, actor=g.current_team_member)
+    except people_keylinks.KeyLinkError as exc:
+        db.session.rollback()
+        # A new person's account already exists: say what is missing and leave the account without a key.
+        flash(f"{message} No link was issued: {exc}", "error")
+        return redirect(url_for("admin.team_management"))
+    return render_template(
+        "admin/team_members.html",
+        members=team_service.list_members(include_inactive=True),
+        job_roles=people_service.known_job_roles(),
+        show_people=people_permissions.is_admin(g.current_team_member),
+        issued_member=member, link_result=result, issued_message=message,
+        key_links=people_keylinks.summaries([m.id for m in team_service.list_members(include_inactive=True)]),
+    )
 
 
 def _render_issued_key(member, message):
@@ -310,6 +355,7 @@ def _render_issued_key(member, message):
         issued_member=member,
         issued_key=member.issued_api_key,
         issued_message=message,
+        key_links=people_keylinks.summaries([m.id for m in members]),
     )
 
 

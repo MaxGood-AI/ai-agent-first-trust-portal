@@ -20,6 +20,7 @@ from flask import Blueprint, Response, g, jsonify, request
 from app.auth import require_api_key, require_people_admin
 from app.models import db, PersonObligation, PersonRequirement, PersonSubmission, TeamMember
 from app.request_limits import loads_limited
+from app.services import people_keylinks as keylinks
 from app.services import people_permissions as perms
 from app.services import people_service as service
 from app.services import team_service
@@ -404,7 +405,10 @@ def create_person():
                 description: System short names; omit to use the job role's default list
     responses:
       201:
-        description: The person and the API key (never shown again)
+        description: >-
+          The person and `key_link`, the status of the single-use key link emailed to the person (delivery,
+          state, sent_at, expires_at; `link` holds the link, once, only when no email is set up). The response
+          never holds a key: the person claims it from the link.
       400:
         description: Invalid input
       401:
@@ -423,8 +427,11 @@ def create_person():
         return jsonify({"error": "role must be 'human' or 'member'"}), 400
     person = {key: data[key] for key in ("job_role", "manager_id", "start_date", "end_date", "systems")
               if key in data}
+    problem = keylinks.delivery_problem(email)  # before anything is created
+    if problem:
+        return jsonify({"error": problem}), 409
     try:
-        member = team_service.create_member(name, email, role, person=person, actor=_actor())
+        member = team_service.create_member(name, email, role, person=person, actor=_actor(), issue_key=False)
     except team_service.AccountPermissionError as exc:
         db.session.rollback()
         return jsonify({"error": str(exc)}), 403
@@ -432,7 +439,7 @@ def create_person():
         db.session.rollback()
         return _error(exc)
     result = service.person_dict(member)
-    result["api_key"] = member.issued_api_key
+    result["key_link"] = keylinks.api_status(keylinks.issue_and_deliver(member, actor=_actor()))
     return jsonify(result), 201
 
 
@@ -510,7 +517,7 @@ def update_person(person_id):
 @require_api_key
 @require_people_admin
 def issue_person_key(person_id):
-    """Issue a person a new API key (admin); the previous key stops working and the new one is shown once.
+    """Send a person a single-use key link (admin); the previous key stops working at once.
     ---
     tags:
       - People
@@ -524,7 +531,10 @@ def issue_person_key(person_id):
           type: string
     responses:
       200:
-        description: The API key (never shown again)
+        description: >-
+          The status of the emailed single-use key link (`key_link`: delivery, state, sent_at, expires_at;
+          `link` holds the link, once, only when no email is set up). Never a key. A human compliance admin's
+          claim also needs the previous key.
       401:
         description: Missing or invalid API key
       403:
@@ -536,11 +546,18 @@ def issue_person_key(person_id):
     person = _person_or_404(person_id)
     if person is None:
         return jsonify({"error": "Person not found"}), 404
+    problem = keylinks.delivery_problem(person.email)  # before the current key is deactivated
+    if problem:
+        return jsonify({"error": problem}), 409
     try:
-        member = team_service.regenerate_key(person.id, actor=_actor())
+        result = keylinks.issue_and_deliver(person, actor=_actor())
     except team_service.AccountPermissionError as exc:
+        db.session.rollback()
         return jsonify({"error": str(exc)}), 403
-    return jsonify({"id": member.id, "api_key": member.issued_api_key})
+    except keylinks.KeyLinkError as exc:
+        db.session.rollback()
+        return jsonify({"error": str(exc)}), exc.status
+    return jsonify({"id": person.id, "key_link": keylinks.api_status(result)})
 
 
 @people_api_bp.route("/people/<person_id>/obligations")
@@ -1124,6 +1141,47 @@ def remind_people():
         return jsonify({"error": "dry_run must be true or false"}), 400
     report = people_reminders.run(dry_run=dry_run)
     return jsonify(report)
+
+
+@people_api_bp.route("/people/rekey", methods=["POST"])
+@require_api_key
+@require_people_admin
+def rekey_people():
+    """Run the yearly re-keying now (admin); ``dry_run`` reports who would be re-keyed and writes nothing.
+    ---
+    tags:
+      - People
+    security:
+      - ApiKeyAuth: []
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              dry_run:
+                type: boolean
+                description: Report the ids and count of the people who would be re-keyed; nothing is written or sent.
+    responses:
+      200:
+        description: >-
+          Counts (rekeyed, email_failures, skipped, errors, expired) or, for a dry run, would_rekey and the
+          people's ids. Never addresses or tokens.
+      400:
+        description: The body is not a JSON object, or dry_run is not a boolean
+      401:
+        description: Missing or invalid API key
+      403:
+        description: Human compliance admin access required
+    """
+    data = request.get_json(silent=True) if request.get_data().strip() else {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "The body must be a JSON object"}), 400
+    dry_run = data.get("dry_run", False)
+    if not isinstance(dry_run, bool):
+        return jsonify({"error": "dry_run must be true or false"}), 400
+    return jsonify(keylinks.yearly_rekey(dry_run=dry_run))
 
 
 def _csv_cell(value):

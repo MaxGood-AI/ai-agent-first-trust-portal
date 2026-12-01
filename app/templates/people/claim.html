@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Your key{% endblock %}
+{% block head %}<script src="{{ url_for('static', filename='js/claim.js') }}" defer></script>{% endblock %}
+
+{% block content %}
+<div style="max-width: 560px; margin: 60px auto;" id="claim-root">
+    <h1>Your key</h1>
+    <div id="claim-start">
+        <p>This page gives you your personal access key for the portal. The key is shown once, when you press the
+            button, and the link you opened stops working at the same moment.</p>
+        <noscript><p class="flash error">This page needs scripting enabled: the link's secret stays in your browser and is sent only when you press the button.</p></noscript>
+        <div class="form-row" id="claim-previous" hidden>
+            <label for="previous_key">Previous key (compliance administrators only)</label>
+            <input type="password" id="previous_key" autocomplete="off"
+                   style="width: 100%; padding: 8px; font-family: monospace; box-sizing: border-box;">
+        </div>
+        <p class="text-muted">Compliance administrators also enter the key they used before.
+            <a href="#" id="claim-show-previous">I am a compliance administrator</a></p>
+        <button type="button" id="claim-button" style="padding: 8px 24px; cursor: pointer;">Show my key</button>
+    </div>
+    <div id="claim-error" class="flash error" role="alert" hidden></div>
+    <div id="claim-done" hidden>
+        <p>Hello <strong id="claim-name"></strong>. Save this key in your password manager now: it is shown only once.</p>
+        <p><code class="issued-key-value" id="claim-key" style="word-break: break-all;"></code></p>
+        <p><a id="claim-continue" class="btn-small" href="{{ url_for('people.orientation') }}">Continue to the orientation</a></p>
+    </div>
+</div>
+{% endblock %}

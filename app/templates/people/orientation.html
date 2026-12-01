@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Security awareness orientation{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center;">
+    <h1>Security awareness orientation</h1>
+    <form method="POST" action="{{ url_for('people.logout') }}" class="inline-form">
+        {{ csrf_field() }}
+        <button type="submit" class="link-button">Sign out</button>
+    </form>
+</div>
+{% include "admin/_flash.html" %}
+{% if not applies %}
+<p>No security awareness orientation applies to you. <a href="{{ url_for('people.me') }}">My compliance items</a></p>
+{% else %}
+{% if rendered.problems %}
+<div class="flash error" id="orientation-render-problems">
+    <p>The orientation cannot be shown right now. Tell your Security Officer:</p>
+    <ul>{% for problem in rendered.problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if rendered.stale %}
+<p class="flash error" id="orientation-stale">Part of this orientation could not be refreshed, so you are reading the last version that could be shown. Tell your Security Officer if this message stays.</p>
+{% endif %}
+{% if satisfied %}
+<p class="flash success" id="orientation-complete">You completed this orientation{% if state.satisfied_until %}; it stays valid until {{ state.satisfied_until.strftime('%Y-%m-%d') }}{% endif %}. You may read it again below.</p>
+{% else %}
+<p class="lede">Read each section, tick the box under it when you have read and understood it, then accept the closing statement. You cannot use the rest of the portal until you finish.</p>
+{% endif %}
+{% if preamble_html %}<div class="orientation-preamble">{{ preamble_html }}</div>{% endif %}
+<form method="POST" action="{{ url_for('people.orientation') }}" class="team-form" id="orientation-form">
+    {{ csrf_field() }}
+    <input type="hidden" name="rendered_sha256" value="{{ rendered.sha256 }}">
+    {% for section in orientation_sections %}
+    <section class="orientation-section" id="section-{{ loop.index0 }}" style="margin: 24px 0;">
+        <h2>{{ section.title }}</h2>
+        <div class="orientation-body">{{ section.html }}</div>
+        {% if not satisfied %}
+        <div class="form-row"><label><input type="checkbox" name="section" value="{{ loop.index0 }}" required> I have read and understood this section</label></div>
+        {% endif %}
+    </section>
+    {% endfor %}
+    {% if not satisfied %}
+    <blockquote id="orientation-statement">{{ statement }}</blockquote>
+    <div class="form-row"><label><input type="checkbox" name="accepted" value="true" required> I accept this statement</label></div>
+    <button type="submit" class="btn-small"{% if rendered.problems %} disabled{% endif %}>Complete the orientation</button>
+    {% endif %}
+</form>
+{% endif %}
+{% endblock %}

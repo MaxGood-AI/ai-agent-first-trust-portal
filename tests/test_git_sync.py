@@ -1336,7 +1336,7 @@ def test_a_full_sync_with_default_mappings_keeps_the_imported_pentest_findings(a
     """The defaults read pentest evidence and decision logs, so a full re-import of an existing
     source finds every file it imported: nothing is marked deleted and no finding is removed."""
     assert ev_source.path_mappings is None
-    assert [m["pattern"] for m in DEFAULT_EVIDENCE_MAPPINGS][7:] == [
+    assert [m["pattern"] for m in DEFAULT_EVIDENCE_MAPPINGS][8:] == [
         "evidence/evidence-index.json", "pentest-evidence/layer*/*.json", "decision-logs/*.jsonl",
         "decision-logs/*.jsonl.manifest.json"]
     assert run_sync(ev_source).counts == counts(created=8)

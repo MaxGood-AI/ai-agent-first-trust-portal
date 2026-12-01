@@ -11,7 +11,7 @@
       "name": { "type": "string" },
       "active": { "type": "boolean", "default": true },
       "phase": { "type": "string", "enum": ["onboarding", "ongoing", "offboarding"] },
-      "kind": { "type": "string", "enum": ["attestation", "file", "link", "admin_record"] },
+      "kind": { "type": "string", "enum": ["attestation", "file", "link", "admin_record", "orientation"] },
       "statement": { "type": "string", "description": "The exact text a person accepts; its SHA-256 is stored with each submission" },
       "fields": {
         "type": "array",

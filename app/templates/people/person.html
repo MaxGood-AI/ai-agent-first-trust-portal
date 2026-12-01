@@ -10,12 +10,7 @@
     {% if person.start_date %} &middot; started {{ person.start_date.isoformat() }}{% endif %}
     {% if person.end_date %} &middot; ends {{ person.end_date.isoformat() }}{% endif %}</p>
 
-{% if issued_key %}
-<div class="flash success issued-key">
-    <p>API key for <strong>{{ person.name }}</strong> &mdash; copy it now; it is shown only once and is stored only as a hash. The previous key no longer works.</p>
-    <p><code class="issued-key-value">{{ issued_key }}</code></p>
-</div>
-{% endif %}
+{% include "people/_key_link.html" %}
 
 {% if queue %}
 <h2>Waiting for your review</h2>
@@ -60,7 +55,7 @@
 </form>
 <form method="POST" action="{{ url_for('people.admin_issue_key', person_id=person.id) }}" class="inline-form">
     {{ csrf_field() }}
-    <button type="submit" class="btn-small">Issue a new API key</button>
+    <button type="submit" class="btn-small">Send a new key link</button>
 </form>
 {% endif %}
 {% endblock %}
