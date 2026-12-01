@@ -29,7 +29,13 @@ def world():
         db.drop_all()
 
 
-TODAY = datetime.now(timezone.utc).date().isoformat()
+def undated(finding):
+    """The finding without its ``last run`` date, which is the run's UTC date (today, or yesterday when the
+    rollup ran before midnight UTC and this check after it)."""
+    counts, _, day = (finding or "").rpartition("; last run ")
+    today = datetime.now(timezone.utc).date()
+    assert day in {today.isoformat(), (today - timedelta(days=1)).isoformat()}, finding
+    return counts
 
 
 def approve(world, member, requirement_id, subject="", **data):
@@ -49,12 +55,12 @@ def test_a_late_item_fails_the_test_and_a_complete_set_passes_it(world):
     test = db.session.get(TestRecord, "t-HR-A")
     # the items are due on the start date (2026-01-01): everyone is overdue
     assert (test.execution_outcome, test.status) == ("failure", "failed")
-    assert test.finding == f"0 of 4 applicable items current; 4 overdue; last run {TODAY}"
+    assert undated(test.finding) == "0 of 4 applicable items current; 4 overdue"
     for key in ("admin", "manager", "sales", "engineer"):
         approve(world, world[key], "nda", **nda_file())
     db.session.refresh(test)
     assert (test.execution_outcome, test.status, test.evidence_status) == ("success", "passed", "submitted")
-    assert test.finding == f"4 of 4 applicable items current (1 self-attested); last run {TODAY}"
+    assert undated(test.finding) == "4 of 4 applicable items current (1 self-attested)"
     assert test.comment == people_rollup.COMMENT
     assert test.due_at is None
 
@@ -84,10 +90,10 @@ def test_per_system_requirements_feed_the_test_of_their_system(world):
     approve(world, world["sales"], "mfa", "crm", fields={"account_email": "s@example.com"})
     crm = db.session.get(TestRecord, "t-AUTH-A-crm")
     git = db.session.get(TestRecord, "t-AUTH-A-git")
-    assert (crm.execution_outcome, crm.finding) == ("success", f"1 of 1 applicable items current; last run {TODAY}")
+    assert (crm.execution_outcome, undated(crm.finding)) == ("success", "1 of 1 applicable items current")
     assert crm.due_at is not None
-    expected = f"0 of 1 applicable items current; 1 not yet due; last run {TODAY}"
-    assert (git.execution_outcome, git.finding) == (None, expected)
+    expected = "0 of 1 applicable items current; 1 not yet due"
+    assert (git.execution_outcome, undated(git.finding)) == (None, expected)
     assert (git.status, git.evidence_status) == ("pending", "missing")
     cloud = db.session.get(TestRecord, "t-AUTH-A-cloud")
     approve(world, world["engineer"], "mfa", "cloud", fields={"account_email": "e@example.com"})
@@ -107,13 +113,13 @@ def test_not_yet_due_and_pending_items_do_not_fail_the_test(world):
     service.reconcile()
     db.session.commit()
     git = db.session.get(TestRecord, "t-AUTH-A-git")
-    expected = f"0 of 2 applicable items current; 2 not yet due; last run {TODAY}"
-    assert (git.execution_outcome, git.finding) == (None, expected)
+    expected = "0 of 2 applicable items current; 2 not yet due"
+    assert (git.execution_outcome, undated(git.finding)) == (None, expected)
     submission = service.submit(sales, sales, obligation(sales, "mfa", "crm"),
                                 {"accepted": True, "fields": {"account_email": "s@example.com"}})
     assert submission.review_status == "pending"
     crm = db.session.get(TestRecord, "t-AUTH-A-crm")
-    assert crm.finding == f"0 of 1 applicable items current; 1 awaiting review; last run {TODAY}"
+    assert undated(crm.finding) == "0 of 1 applicable items current; 1 awaiting review"
     assert crm.execution_outcome is None and crm.status == "pending"
 
 
