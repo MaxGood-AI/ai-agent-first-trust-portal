@@ -105,12 +105,26 @@ def policy_detail(policy_id):
 @portal_bp.route("/controls")
 @public_section("controls")
 def controls():
-    """List all controls grouped by TSC category."""
+    """List all controls grouped by TSC category; each expands in place to its
+    description, framework references and tests, with a link to its page."""
     all_controls = Control.query.order_by(Control.category, Control.name).all()
     grouped = {}
     for control in all_controls:
         grouped.setdefault(control.category, []).append(control)
-    return render_template("portal/controls.html", grouped_controls=grouped)
+    tests_by_control = {}
+    if all_controls:
+        control_tests = (TestRecord.query
+                         .filter(TestRecord.control_id.in_([c.id for c in all_controls]))
+                         .order_by(TestRecord.name).all())
+        for test in control_tests:
+            tests_by_control.setdefault(test.control_id, []).append(test)
+    test_summary = {
+        control_id: (sum(1 for t in tests if t.status == "passed"),
+                     len(compliance_engine.applicable_tests(tests)))
+        for control_id, tests in tests_by_control.items()
+    }
+    return render_template("portal/controls.html", grouped_controls=grouped,
+                           tests_by_control=tests_by_control, test_summary=test_summary)
 
 
 @portal_bp.route("/status")

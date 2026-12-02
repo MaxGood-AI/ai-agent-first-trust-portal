@@ -58,6 +58,46 @@ def test_portal_controls(client):
     assert b"SOC 2 Controls" in resp.data
 
 
+def test_portal_controls_expand_to_details_tests_and_references(app_ctx, client):
+    with app_ctx.app_context():
+        db.session.add(Control(
+            id="ctl-expand", name="Expandable control", category="security",
+            control_id_short="SEC-9", description="Encrypts data at rest.",
+            soc2_references=[{"referenceId": "CC6.1", "description": "Logical access"}],
+            iso27001_references=[{"referenceId": "A.8.24", "description": "Use of cryptography"}],
+            gdpr_references=[{"referenceId": "Art. 32", "description": "Security of processing"}],
+        ))
+        db.session.add_all([
+            TestRecord(id="t-pass", control_id="ctl-expand", name="Encryption enabled",
+                       status="passed", test_type="auto_assessment"),
+            TestRecord(id="t-fail", control_id="ctl-expand", name="Keys rotated",
+                       status="failed", test_type="auto_assessment"),
+            TestRecord(id="t-na", control_id="ctl-expand", name="Legacy check",
+                       status="not_applicable", test_type="self_assessment"),
+        ])
+        db.session.commit()
+
+    html = client.get("/controls").get_data(as_text=True)
+    assert '<details class="control-item">' in html
+    assert "SEC-9" in html and "Expandable control" in html
+    assert "1 of 2 tests passing" in html
+    assert "Encrypts data at rest." in html
+    assert "CC6.1" in html and "A.8.24" in html and "Art. 32" in html
+    assert 'title="Use of cryptography"' in html
+    assert "Encryption enabled" in html and "Keys rotated" in html
+    assert 'href="/controls/ctl-expand"' in html
+
+
+def test_portal_controls_escape_control_text(app_ctx, client):
+    with app_ctx.app_context():
+        db.session.add(Control(id="ctl-xss", name="<script>alert(1)</script>", category="security",
+                               description="<b>bold</b>"))
+        db.session.commit()
+    html = client.get("/controls").get_data(as_text=True)
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;" in html and "&lt;b&gt;bold&lt;/b&gt;" in html
+
+
 def test_portal_status(client):
     resp = client.get("/status")
     assert resp.status_code == 200

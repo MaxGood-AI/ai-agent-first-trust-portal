@@ -209,6 +209,35 @@ h2 { margin: 1.5rem 0 0.5rem; }
     margin-bottom: 0.5rem;
 }
 
+.control-item > summary {
+    cursor: pointer;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    list-style: none;
+}
+.control-item > summary::-webkit-details-marker { display: none; }
+.control-item > summary::before {
+    content: "\25B6";
+    color: var(--primary);
+    font-size: 0.8rem;
+    width: 1rem;
+    transition: transform 0.15s;
+}
+.control-item[open] > summary::before { transform: rotate(90deg); }
+.control-id { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.control-test-count { color: var(--text-muted); font-size: 0.85rem; margin-left: auto; }
+.control-body { margin-top: 0.75rem; }
+.control-body p { margin: 0.5rem 0; }
+.control-group .control-body ul.control-test-list { list-style: disc; padding-left: 1.25rem; }
+.control-group .control-body ul.control-test-list li {
+    background: none;
+    border: none;
+    padding: 0.15rem 0;
+    margin: 0;
+}
+
 /* Footer */
 footer {
     text-align: center;

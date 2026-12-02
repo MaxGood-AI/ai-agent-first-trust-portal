@@ -9,10 +9,35 @@
     <h2>{{ category|replace('_', ' ')|title }}</h2>
     <ul>
         {% for control in controls %}
+        {% set tests = tests_by_control.get(control.id, []) %}
+        {% set summary = test_summary.get(control.id) %}
         <li>
-            <strong>{{ control.name }}</strong>
-            {% if control.description %}<p>{{ control.description }}</p>{% endif %}
-            <span class="badge {{ control.state }}">{{ control.state }}</span>
+            <details class="control-item">
+                <summary>
+                    <span class="control-title">{% if control.control_id_short %}<span class="control-id">{{ control.control_id_short }}</span> {% endif %}<strong>{{ control.name }}</strong></span>
+                    <span class="badge {{ control.state }}">{{ control.state }}</span>
+                    {% if summary and summary[1] %}<span class="control-test-count">{{ summary[0] }} of {{ summary[1] }} test{{ "s" if summary[1] != 1 }} passing</span>{% endif %}
+                </summary>
+                <div class="control-body">
+                    {% if control.description %}<p>{{ control.description }}</p>{% endif %}
+                    {% for label, references in [("SOC 2", control.soc2_references), ("ISO/IEC 27001:2022 Annex A", control.iso27001_references), ("GDPR", control.gdpr_references)] %}
+                    {% if references %}
+                    <p class="control-references"><strong>{{ label }}:</strong>
+                        {% for ref in references %}<span title="{{ ref.description }}">{{ ref.referenceId }}</span>{% if not loop.last %}, {% endif %}{% endfor %}
+                    </p>
+                    {% endif %}
+                    {% endfor %}
+                    {% if tests %}
+                    <p><strong>Tests</strong></p>
+                    <ul class="control-test-list">
+                        {% for test in tests %}
+                        <li>{{ test.name }} <span class="badge {{ test.status }}">{{ test.status|replace('_', ' ') }}</span></li>
+                        {% endfor %}
+                    </ul>
+                    {% endif %}
+                    <p><a href="{{ url_for('portal.control_detail', control_id=control.id) }}">Full control details</a></p>
+                </div>
+            </details>
         </li>
         {% endfor %}
     </ul>
