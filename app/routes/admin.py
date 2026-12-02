@@ -893,6 +893,14 @@ _COLLECTOR_CATALOG = {
             "change record."
         ),
     },
+    "http_json": {
+        "label": "HTTP JSON",
+        "description": (
+            "Fetches JSON documents over HTTPS from the APIs you list and checks "
+            "them against the vendor list and stated expectations; a check can "
+            "also publish a table on a public page."
+        ),
+    },
     "platform": {
         "label": "Platform Services",
         "description": (
@@ -979,12 +987,23 @@ def collector_configure_form(name):
 
     config = CollectorConfig.query.filter_by(name=name).first()
     return_to = _safe_return_to(request.args.get("return_to"))
+    signing_public_key = None
+    if name == "http_json" and config is not None and config.encrypted_credentials:
+        from app.services.collector_encryption import CollectorEncryptionError, decrypt_credentials
+        from collectors.http_json_collector import derive_public_key_b64
+
+        try:
+            pem = decrypt_credentials(config.encrypted_credentials).get("signing_private_key")
+            signing_public_key = derive_public_key_b64(pem) if pem else None
+        except (CollectorEncryptionError, ValueError):
+            signing_public_key = None
     return render_template(
         "admin/collector_configure.html",
         name=name,
         catalog_entry=_COLLECTOR_CATALOG[name],
         config=config,
         return_to=return_to,
+        signing_public_key=signing_public_key,
     )
 
 
@@ -1066,6 +1085,47 @@ def collector_configure_submit(name):
     if name == "vendor":
         parsed_overrides["probe_urls"] = request.form.get("probe_urls") == "on"
 
+    http_json_credentials: dict[str, str] = {}
+    if name == "http_json":
+        from werkzeug.exceptions import HTTPException
+
+        from app.request_limits import loads_limited
+        from app.services.collector_encryption import CollectorEncryptionError, decrypt_credentials
+        from collectors.http_json_collector import validate_settings
+
+        stored_config = CollectorConfig.query.filter_by(name=name).first()
+        targets_raw = (request.form.get("targets_json") or "").strip()
+        if targets_raw:
+            try:
+                parsed_overrides["targets"] = loads_limited(targets_raw)
+            except HTTPException as exc:
+                flash(f"Targets JSON invalid: {exc.description}", "error")
+                return redirect(url_for("admin.collector_configure_form", name=name))
+            except (ValueError, TypeError) as exc:
+                flash(f"Targets JSON invalid: {exc}", "error")
+                return redirect(url_for("admin.collector_configure_form", name=name))
+        candidate = dict((stored_config.config if stored_config else None) or {})
+        candidate.update(parsed_overrides)
+
+        stored_credentials: dict = {}
+        if credential_mode == "access_keys" and stored_config is not None:
+            try:
+                stored_credentials = decrypt_credentials(stored_config.encrypted_credentials)
+            except CollectorEncryptionError:
+                stored_credentials = {}
+        for key in ("bearer_token", "signing_private_key"):
+            value = (request.form.get(key) or "").strip()
+            if value:
+                http_json_credentials[key] = value
+        merged = {**stored_credentials, **http_json_credentials} if credential_mode == "access_keys" else {}
+        problems = validate_settings(
+            candidate, credential_mode, set(merged), merged.get("signing_private_key"))
+        if problems:
+            flash("HTTP JSON configuration invalid: " + "; ".join(problems[:5]), "error")
+            return redirect(url_for("admin.collector_configure_form", name=name))
+        if http_json_credentials:
+            http_json_credentials = merged
+
     config = CollectorConfig.query.filter_by(name=name).first()
     if not config:
         config = CollectorConfig(id=str(uuid.uuid4()), name=name)
@@ -1101,7 +1161,9 @@ def collector_configure_submit(name):
         if session_name:
             credentials["session_name"] = session_name
     elif credential_mode == "access_keys":
-        if name == "platform":
+        if name == "http_json":
+            credentials.update(http_json_credentials)
+        elif name == "platform":
             # Platform collector stores bearer/basic auth under different keys
             bearer = (request.form.get("bearer_token") or "").strip()
             basic_user = (request.form.get("basic_user") or "").strip()

@@ -333,6 +333,11 @@ footer a { color: var(--primary); }
 .content-page ol, .content-page ul { padding-left: 1.5rem; }
 .content-page li { margin-bottom: 0.5rem; }
 
+/* Public tables published by collectors */
+.public-table-scroll { overflow-x: auto; }
+.public-table th[scope="row"] { text-transform: none; font-size: inherit; color: inherit; background: var(--card-bg); }
+.public-table-checked, .public-table-note { font-size: 0.85rem; color: var(--text-muted); margin: 0.25rem 0; }
+
 /* Collector admin UI */
 .collector-form { margin: 1.5rem 0 2rem; }
 .collector-form h2 {

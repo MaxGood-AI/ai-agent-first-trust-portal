@@ -1,4 +1,4 @@
-"""SOC 2 control model."""
+"""Control model: a control with its SOC 2, GDPR and ISO/IEC 27001:2022 framework references."""
 
 from datetime import datetime, timezone
 
@@ -23,6 +23,10 @@ class Control(db.Model):
     owner_id = db.Column(db.String(36), comment="Control owner UUID")
     owner_name = db.Column(db.String(255), comment="Denormalized owner name")
     soc2_references = db.Column(db.JSON, comment="Array of {referenceId, description} SOC 2 mappings")
+    gdpr_references = db.Column(db.JSON, comment="Array of {referenceId, description} GDPR article mappings")
+    iso27001_references = db.Column(
+        db.JSON, comment="Array of {referenceId, description} ISO/IEC 27001:2022 Annex A mappings"
+    )
     source_category = db.Column(db.String(255), comment="Original organizational category (e.g., Cloud Infrastructure)")
     trustcloud_id = db.Column(db.String(36), comment="Original TrustCloud control ID for migration tracking")
     other_data = db.Column(db.JSON, server_default="{}", comment="Unmapped fields from data imports")

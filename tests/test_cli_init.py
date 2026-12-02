@@ -85,6 +85,8 @@ def test_load_controls_expanded_fields(app, data_dir):
         "maturity_level": 2,
         "group_name": "DevOps",
         "soc2_references": [{"referenceId": "CC6.1", "description": "Logical access"}],
+        "gdpr_references": [{"referenceId": "Art. 32", "description": "Security of processing"}],
+        "iso27001_references": [{"referenceId": "A.8.9", "description": "Configuration management"}],
         "owner": {"id": "owner-1", "name": "Alice"},
     }])
 
@@ -100,6 +102,9 @@ def test_load_controls_expanded_fields(app, data_dir):
         assert c.maturity_level == 2
         assert c.group_name == "DevOps"
         assert c.soc2_references[0]["referenceId"] == "CC6.1"
+        assert c.gdpr_references == [{"referenceId": "Art. 32", "description": "Security of processing"}]
+        assert c.iso27001_references[0]["referenceId"] == "A.8.9"
+        assert "gdpr_references" not in c.other_data and "iso27001_references" not in c.other_data
         assert c.owner_id == "owner-1"
         assert c.owner_name == "Alice"
         # owner object still in other_data (nested object preserved)

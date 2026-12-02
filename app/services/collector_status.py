@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from app.models.collector_config import CollectorConfig
 
 
-# The five collectors the wizard walks an admin through. The order here
+# The collectors the wizard walks an admin through. The order here
 # is the order they appear in the wizard. Each entry is (name, label,
 # description).
 COLLECTOR_CATALOG: list[tuple[str, str, str]] = [
@@ -30,6 +30,12 @@ COLLECTOR_CATALOG: list[tuple[str, str, str]] = [
         "Git / CodeCommit",
         "Structured change records on every default-branch commit — change "
         "management evidence.",
+    ),
+    (
+        "http_json",
+        "HTTP JSON",
+        "Fetches JSON documents over HTTPS and checks them against the vendor "
+        "list and stated expectations.",
     ),
     (
         "platform",

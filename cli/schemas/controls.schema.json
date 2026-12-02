@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Controls Data File",
-  "description": "SOC 2 controls. Array of control objects loaded by `cli init --data-dir`.",
+  "description": "Controls with SOC 2, GDPR and ISO/IEC 27001:2022 references. Array of control objects loaded by `cli init --data-dir`.",
   "type": "array",
   "items": {
     "type": "object",
@@ -31,7 +31,33 @@
             "description": { "type": "string" }
           }
         },
-        "description": "SOC 2 criteria mappings. Stored in other_data."
+        "description": "SOC 2 criteria mappings."
+      },
+      "gdpr_references": {
+        "type": "array",
+        "maxItems": 50,
+        "items": {
+          "type": "object",
+          "required": ["referenceId", "description"],
+          "properties": {
+            "referenceId": { "type": "string", "minLength": 1, "maxLength": 50, "description": "GDPR article (e.g., Art. 28 or Art. 5(1)(e))" },
+            "description": { "type": "string", "maxLength": 500 }
+          }
+        },
+        "description": "GDPR article mappings. Stored in the gdpr_references column."
+      },
+      "iso27001_references": {
+        "type": "array",
+        "maxItems": 50,
+        "items": {
+          "type": "object",
+          "required": ["referenceId", "description"],
+          "properties": {
+            "referenceId": { "type": "string", "minLength": 1, "maxLength": 50, "description": "ISO/IEC 27001:2022 Annex A control (e.g., A.5.19)" },
+            "description": { "type": "string", "maxLength": 500, "description": "The Annex A control's short title" }
+          }
+        },
+        "description": "ISO/IEC 27001:2022 Annex A mappings. Stored in the iso27001_references column."
       },
       "owner": {
         "type": "object",

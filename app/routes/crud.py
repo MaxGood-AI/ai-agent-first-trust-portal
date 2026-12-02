@@ -101,12 +101,46 @@ def _parse_datetime(value):
     return None
 
 
+FRAMEWORK_REFERENCE_KEYS = ("gdpr_references", "iso27001_references")
+MAX_REFERENCES = 50
+MAX_REFERENCE_ID_LENGTH = 50
+MAX_REFERENCE_DESCRIPTION_LENGTH = 500
+
+
+def framework_references_error(key, value):
+    """Why ``value`` is not a valid framework reference list (a message), or None.
+
+    A valid list holds at most 50 objects, each with a non-empty string ``referenceId`` (up to 50
+    characters) and a string ``description`` (up to 500 characters).
+    """
+    if not isinstance(value, list):
+        return f"{key} must be a list of objects with referenceId and description"
+    if len(value) > MAX_REFERENCES:
+        return f"{key} holds more than {MAX_REFERENCES} items"
+    for index, item in enumerate(value):
+        if not isinstance(item, dict):
+            return f"{key}[{index}] must be an object with referenceId and description"
+        reference_id = item.get("referenceId")
+        if not isinstance(reference_id, str) or not reference_id.strip():
+            return f"{key}[{index}].referenceId must be a non-empty string"
+        if len(reference_id) > MAX_REFERENCE_ID_LENGTH:
+            return f"{key}[{index}].referenceId is longer than {MAX_REFERENCE_ID_LENGTH} characters"
+        description = item.get("description")
+        if not isinstance(description, str):
+            return f"{key}[{index}].description must be a string"
+        if len(description) > MAX_REFERENCE_DESCRIPTION_LENGTH:
+            return f"{key}[{index}].description is longer than {MAX_REFERENCE_DESCRIPTION_LENGTH} characters"
+    return None
+
+
 def _column_error(key, column, value):
     """Why ``value`` does not fit ``column`` (a message), or None. Date-time
     strings are returned parsed as the second element."""
     column_type = column.type
     if value is None:
         return None, value
+    if key in FRAMEWORK_REFERENCE_KEYS:
+        return framework_references_error(key, value), value
     if isinstance(column_type, String):
         if not isinstance(value, str):
             return f"{key} must be a string", value

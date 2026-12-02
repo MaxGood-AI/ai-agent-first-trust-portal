@@ -74,9 +74,10 @@ def test_collectors_list_shows_catalog(client, admin):
     resp = client.get("/admin/collectors")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    # All five known collectors appear on the page.
+    # Every known collector appears on the page.
     assert "AWS Infrastructure" in body
     assert "Git / CodeCommit" in body
+    assert "HTTP JSON" in body
     assert "Platform Services" in body
     assert "Policies" in body
     assert "Vendors" in body

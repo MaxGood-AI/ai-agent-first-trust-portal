@@ -97,6 +97,19 @@
             </option>
         </select>
     </div>
+    {% elif name == 'http_json' %}
+    <h2>Credentials (optional)</h2>
+    <div class="form-row">
+        <label for="credential_mode">Credential mode</label>
+        <select id="credential_mode" name="credential_mode">
+            <option value="none" {% if current_mode == 'none' %}selected{% endif %}>
+                None &mdash; every target uses <code>"auth": {"mode": "none"}</code>
+            </option>
+            <option value="access_keys" {% if current_mode == 'access_keys' %}selected{% endif %}>
+                Bearer token and/or request-signing key
+            </option>
+        </select>
+    </div>
     {% else %}
     <input type="hidden" name="credential_mode" value="none">
     <div class="status-banner info">
@@ -169,6 +182,37 @@
     </div>
     {% endif %}
 
+    {% if name == 'http_json' %}
+    <div class="credential-mode-panel" data-mode="access_keys">
+        <div class="form-row">
+            <label for="bearer_token">Bearer token (optional)</label>
+            <input type="password" id="bearer_token" name="bearer_token" autocomplete="off">
+            <p class="help-text">
+                Sent as <code>Authorization: Bearer &lt;token&gt;</code> to targets with
+                <code>"auth": {"mode": "bearer"}</code>. Stored encrypted; never shown again.
+            </p>
+        </div>
+        <div class="form-row">
+            <label for="signing_private_key">Signing private key (optional)</label>
+            <textarea id="signing_private_key" name="signing_private_key" rows="4"
+                      autocomplete="off" spellcheck="false"
+                      placeholder="Ed25519 private key, PKCS#8 PEM text"></textarea>
+            <p class="help-text">
+                Used to sign requests to targets with
+                <code>"auth": {"mode": "ed25519_signature", "key_id": "..."}</code>.
+                Stored encrypted; never shown again.
+            </p>
+        </div>
+    </div>
+    {% if signing_public_key %}
+    <div class="status-banner info">
+        <strong>Signing public key</strong> (raw 32 bytes, standard base64) &mdash;
+        register it with the API being called:
+        <code id="signing-public-key">{{ signing_public_key }}</code>
+    </div>
+    {% endif %}
+    {% endif %}
+
     {% if config and config.encrypted_credentials %}
     <div class="status-banner info">
         Credentials are already stored (encrypted). Leave the fields blank to
@@ -235,6 +279,21 @@
         <input type="number" id="http_timeout_seconds" name="http_timeout_seconds"
                min="1" max="60"
                value="{{ (config.config or {}).get('http_timeout_seconds', 10) if config else 10 }}">
+    </div>
+    {% endif %}
+
+    {% if name == 'http_json' %}
+    <h2>Targets</h2>
+    <div class="form-row">
+        <label for="targets_json">Targets (JSON)</label>
+        <textarea id="targets_json" name="targets_json" rows="16"
+                  placeholder='[{"name": "Inventory", "url": "https://api.example.test/inventory", "auth": {"mode": "none"}, "checks": [{"type": "expectations", "check_name": "Schema version is 1", "expect": [{"path": ["schema_version"], "equals": 1}]}]}]'>{{ ((config.config or {}).get('targets') or []) | tojson(indent=2) if config else '[]' }}</textarea>
+        <p class="help-text">
+            One to 20 targets, each with <code>name</code>, <code>url</code> (https),
+            <code>auth</code>, <code>checks</code> and optionally <code>allow_private</code>
+            and <code>public_table</code>. The configuration is validated when saved.
+            See <code>docs/collectors-http-json.md</code>.
+        </p>
     </div>
     {% endif %}
 

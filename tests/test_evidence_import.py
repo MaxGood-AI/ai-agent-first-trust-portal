@@ -234,6 +234,19 @@ def test_json_columns_compare_canonically(app):
     assert import_dataset_file("controls", "controls.json", [changed]).updated == 1
 
 
+def test_framework_references_import_into_their_columns(app):
+    item = dict(CONTROLS[1], gdpr_references=[{"referenceId": "Art. 28", "description": "Processor"}],
+                iso27001_references=[{"referenceId": "A.5.19", "description": "Supplier relationships"}])
+    import_dataset_file("controls", "controls.json", [item])
+    db.session.commit()
+    stored = db.session.get(Control, "c2")
+    assert stored.gdpr_references[0]["referenceId"] == "Art. 28"
+    assert stored.iso27001_references[0]["referenceId"] == "A.5.19"
+    assert "gdpr_references" not in (stored.other_data or {})
+    changed = dict(item, gdpr_references=[{"referenceId": "Art. 32", "description": "Security"}])
+    assert import_dataset_file("controls", "controls.json", [changed]).updated == 1
+
+
 def test_scalar_values_compare_as_their_column_type(app):
     items = [{"id": "p-v", "title": "T", "category": "security", "version": 1.0,
               "approved_by": True, "short_name": 7}]

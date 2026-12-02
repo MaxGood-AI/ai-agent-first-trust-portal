@@ -363,3 +363,34 @@ def test_policy_library_links_to_slug_or_id(app_ctx, client):
     assert b'href="/policies/slugged-policy"' in body
     assert b'href="/policies/pol-lib-1"' not in body
     assert b'href="/policies/pol-lib-2"' in body
+
+
+def test_portal_control_detail_shows_each_framework_reference_list(app_ctx, client):
+    with app_ctx.app_context():
+        db.session.add(Control(
+            id="ctrl-fw", name="Framework Test", category="security",
+            soc2_references=[{"referenceId": "CC6.1", "description": "Logical access"}],
+            iso27001_references=[{"referenceId": "A.5.19", "description": "Supplier relationships"}],
+            gdpr_references=[{"referenceId": "Art. 28", "description": "Processor"}],
+        ))
+        db.session.commit()
+
+    page = client.get("/controls/ctrl-fw").data.decode()
+    assert "<h2>SOC 2</h2>" in page and "CC6.1" in page
+    assert "<h2>ISO/IEC 27001:2022 Annex A</h2>" in page and "A.5.19" in page
+    assert "<h2>GDPR</h2>" in page and "Art. 28" in page
+
+
+def test_portal_control_detail_hides_empty_framework_reference_lists(app_ctx, client):
+    with app_ctx.app_context():
+        db.session.add(Control(
+            id="ctrl-fw2", name="Only GDPR", category="privacy",
+            gdpr_references=[{"referenceId": "Art. 5(1)(e)", "description": "Storage limitation"}],
+            iso27001_references=[],
+        ))
+        db.session.commit()
+
+    page = client.get("/controls/ctrl-fw2").data.decode()
+    assert "<h2>GDPR</h2>" in page
+    assert "<h2>SOC 2</h2>" not in page
+    assert "ISO/IEC 27001:2022 Annex A" not in page

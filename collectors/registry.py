@@ -7,6 +7,7 @@ Maps collector names (as stored in ``collector_config.name``) to their
 from collectors.aws import AWSCollector
 from collectors.base import BaseCollector
 from collectors.git import GitCollector
+from collectors.http_json_collector import HttpJsonCollector
 from collectors.platform_collector import PlatformCollector
 from collectors.policy_check_collector import PolicyCollector
 from collectors.vendor_check_collector import VendorCollector
@@ -14,6 +15,7 @@ from collectors.vendor_check_collector import VendorCollector
 COLLECTOR_CLASSES: dict[str, type[BaseCollector]] = {
     "aws": AWSCollector,
     "git": GitCollector,
+    "http_json": HttpJsonCollector,
     "platform": PlatformCollector,
     "policy": PolicyCollector,
     "vendor": VendorCollector,

@@ -89,8 +89,9 @@ def _make_config(name, **overrides):
 # ============================================================================
 
 
-def test_all_five_collectors_registered():
-    assert set(COLLECTOR_CLASSES.keys()) == {"aws", "git", "platform", "policy", "vendor"}
+def test_all_collectors_registered():
+    assert set(COLLECTOR_CLASSES.keys()) == {"aws", "git", "http_json", "platform", "policy", "vendor"}
+    assert get_collector_class("http_json").__name__ == "HttpJsonCollector"
     assert get_collector_class("policy") is PolicyCollector
     assert get_collector_class("vendor") is VendorCollector
     assert get_collector_class("platform") is PlatformCollector
@@ -1297,7 +1298,7 @@ def test_admin_form_platform_bearer_token_encrypted(client, admin):
 
 def test_configure_page_renders_for_all_collectors(client, admin):
     _login_admin(client, admin)
-    for collector_name in ("aws", "git", "platform", "policy", "vendor"):
+    for collector_name in ("aws", "git", "http_json", "platform", "policy", "vendor"):
         resp = client.get(f"/admin/collectors/{collector_name}")
         assert resp.status_code == 200, f"{collector_name} failed to render"
         body = resp.get_data(as_text=True)

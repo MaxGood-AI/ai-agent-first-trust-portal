@@ -18,14 +18,16 @@
 <p>{{ control.description }}</p>
 {% endif %}
 
-{% if control.soc2_references %}
-<h2>SOC 2 References</h2>
+{% for label, references in [("SOC 2", control.soc2_references), ("ISO/IEC 27001:2022 Annex A", control.iso27001_references), ("GDPR", control.gdpr_references)] %}
+{% if references %}
+<h2>{{ label }}</h2>
 <ul>
-    {% for ref in control.soc2_references %}
+    {% for ref in references %}
     <li><strong>{{ ref.referenceId }}</strong> — {{ ref.description[:100] }}{% if ref.description|length > 100 %}...{% endif %}</li>
     {% endfor %}
 </ul>
 {% endif %}
+{% endfor %}
 
 <h2>Tests ({{ tests|length }})</h2>
 {% if tests %}

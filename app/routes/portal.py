@@ -218,4 +218,6 @@ def ai_transparency():
     settings = get_portal_settings()
 
     content_md = settings.get("ai_transparency_md") or _default_markdown("ai_transparency_default.md")
-    return render_template("portal/ai_transparency.html", content=render_markdown(content_md))
+    from app.services.public_tables import latest_public_tables
+    return render_template("portal/ai_transparency.html", content=render_markdown(content_md),
+                           tables=latest_public_tables("ai_transparency"))

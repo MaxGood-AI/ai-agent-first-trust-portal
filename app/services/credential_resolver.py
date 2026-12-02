@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 SUPPORTED_MODES = {"task_role", "task_role_assume", "access_keys", "none"}
 
 # Stored credential keys used by non-AWS collectors in access_keys mode.
-GENERIC_CREDENTIAL_KEYS = ("bearer_token", "basic_user", "basic_password")
+GENERIC_CREDENTIAL_KEYS = ("bearer_token", "basic_user", "basic_password", "signing_private_key")
 
 
 class CredentialResolutionError(Exception):

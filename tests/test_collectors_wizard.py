@@ -124,7 +124,7 @@ def test_dashboard_banner_shown_when_configured_but_not_run(client, admin):
     body = resp.get_data(as_text=True)
     assert "Set up evidence collection" in body
     # Banner shows "X of Y configured" when at least one config exists
-    assert "1 of 5" in body
+    assert f"1 of {len(COLLECTOR_CATALOG)}" in body
 
 
 def test_dashboard_banner_hidden_after_successful_run(client, admin):
@@ -292,7 +292,7 @@ def test_compliance_journey_includes_collector_counts(client, admin):
     assert "collectors_total" in p5
     assert "collectors_configured" in p5
     assert "collectors_running_successfully" in p5
-    assert p5["collectors_total"] == 5
+    assert p5["collectors_total"] == len(COLLECTOR_CATALOG)
     assert p5["collectors_running_successfully"] == 0
 
 

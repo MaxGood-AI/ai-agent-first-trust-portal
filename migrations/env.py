@@ -100,6 +100,7 @@ REVISION_LOCKS = {
     "028": ((), False),
     "029": (("team_members", "person_obligations"), False),
     "030": (("team_members", "people_reminder_episodes"), False),
+    "031": (("controls",), True),
 }
 
 

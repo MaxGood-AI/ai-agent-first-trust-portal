@@ -3,5 +3,26 @@
 {% block content %}
 <div class="content-page">
     {{ content }}
+    {% for table in tables %}
+    <section class="public-table" aria-labelledby="public-table-{{ loop.index }}">
+        <h2 id="public-table-{{ loop.index }}">{{ table.title }}</h2>
+        <div class="public-table-scroll">
+            <table aria-labelledby="public-table-{{ loop.index }}">
+                <thead>
+                    <tr>{% for column in table.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
+                </thead>
+                <tbody>
+                    {% for row in table.rows %}
+                    <tr>{% for cell in row %}{% if loop.first %}<th scope="row">{{ cell }}</th>{% else %}<td>{{ cell }}</td>{% endif %}{% endfor %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="public-table-checked">Checked {{ table.checked_at.strftime("%Y-%m-%d %H:%M") }} UTC</p>
+        {% if table.latest_check_failed %}
+        <p class="public-table-note" role="note">The latest check did not complete. This table shows the last completed check.</p>
+        {% endif %}
+    </section>
+    {% endfor %}
 </div>
 {% endblock %}

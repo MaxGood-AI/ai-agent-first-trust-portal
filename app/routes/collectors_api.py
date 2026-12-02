@@ -31,12 +31,13 @@ from app.services.credential_resolver import (
     SUPPORTED_MODES,
 )
 from app.services.permission_prober import PermissionProber
+from collectors.http_json_collector import validate_settings as validate_http_json_settings
 from collectors.registry import get_collector_class
 
 collectors_api_bp = Blueprint("collectors_api", __name__)
 
 
-KNOWN_COLLECTOR_NAMES = {"aws", "git", "platform", "policy", "vendor"}
+KNOWN_COLLECTOR_NAMES = {"aws", "git", "http_json", "platform", "policy", "vendor"}
 
 
 def _next_run_iso(config: CollectorConfig) -> str | None:
@@ -82,6 +83,26 @@ def _serialize_run(run: CollectorRun) -> dict:
         "check_fail_count": run.check_fail_count,
         "error_message": run.error_message,
     }
+
+
+def _http_json_problems(existing: CollectorConfig | None, data: dict, credential_mode: str) -> list[str]:
+    """Validation problems of the ``http_json`` setup this request would leave stored."""
+    from app.services.collector_encryption import decrypt_credentials
+
+    config = data["config"] if "config" in data else (existing.config if existing else None)
+    credentials = data.get("credentials")
+    if credentials is None:
+        try:
+            credentials = decrypt_credentials(existing.encrypted_credentials) if existing else {}
+        except CollectorEncryptionError:
+            return ["the stored credentials cannot be read; send credentials again"]
+    elif not isinstance(credentials, dict):
+        return ["credentials must be an object"]
+    # Stored credentials stay only while the mode keeps them.
+    if credential_mode in ("task_role", "none"):
+        credentials = {}
+    return validate_http_json_settings(
+        config, credential_mode, set(credentials), credentials.get("signing_private_key"))
 
 
 @collectors_api_bp.route("/collectors/environment", methods=["GET"])
@@ -188,7 +209,13 @@ def configure_collector(name):
     if credential_mode not in SUPPORTED_MODES:
         return jsonify({"error": f"Invalid credential_mode: {credential_mode}"}), 400
 
-    config = CollectorConfig.query.filter_by(name=name).first()
+    existing = CollectorConfig.query.filter_by(name=name).first()
+    if name == "http_json":
+        problems = _http_json_problems(existing, data, credential_mode)
+        if problems:
+            return jsonify({"error": "Invalid http_json configuration", "problems": problems[:20]}), 400
+
+    config = existing
     if not config:
         config = CollectorConfig(id=str(uuid.uuid4()), name=name)
         db.session.add(config)
