@@ -7,7 +7,7 @@
 
 {% if version %}
 <p>Version from commit <code>{{ version.commit_id }}</code>, SHA-256 <code>{{ version.sha256 }}</code>, {{ version.size }} bytes, synced {{ version.created_at.strftime('%Y-%m-%d %H:%M UTC') }}{% if version.id != record.current_version_id %} <strong>(not the current version)</strong>{% endif %}.</p>
-<div class="policy-content">
+<div class="policy-content prose">
     {% if rendered %}{{ rendered }}{% else %}<pre>{{ version.content }}</pre>{% endif %}
 </div>
 {% else %}

@@ -22,8 +22,11 @@ logic is three directives, each alone on its line outside a code fence::
     {{controls "<ID-1>" "<ID-2>" ...}}
 
 The first inserts the current text of that section of the approved policy stored in the portal (the
-heading's body up to the next heading of the same or a higher level) followed by the line "From <title>,
-version <version>" linking to the policy's page; the second a line linking to the policy with its title and
+heading's body up to the next heading of the same or a higher level) as a bold source line (the policy's
+title and version linked to the policy's page, a middle dot and the excerpt's own heading text) followed by
+the excerpt as a Markdown blockquote. The source line between two excerpts keeps them two blockquotes. The
+excerpt passes through ``app.security.normalize_markdown_lists`` before every line is prefixed with ``> ``,
+so a list in the policy renders as a list inside the quote. The second a line linking to the policy with its title and
 version; the third a list of those controls (by ``control_id_short``) with their current names and
 descriptions. A line that starts with ``{{`` and is none of these is a problem; nothing else is evaluated
 (no Jinja, no HTML, no code) and the result goes through ``app.security.render_markdown``.
@@ -54,6 +57,7 @@ from pathlib import Path
 
 from app.models import Control, PeopleOrientationTemplate, PersonObligation, PersonRequirement, PersonSubmission, Policy, db
 from app.models.people_orientation import TEMPLATE_ID
+from app.security import normalize_markdown_lists
 from app.services import people_permissions as perms
 from app.services import people_service
 
@@ -280,6 +284,15 @@ def _policy_link(policy, label) -> str:
     return f"[{label}](/policies/{policy.public_ref})"
 
 
+def _excerpt_block(policy, version, heading, text) -> str:
+    """A policy section excerpt: a bold source line (policy link and the excerpt's own heading), then the
+    excerpt as a Markdown blockquote, every line prefixed with ``> ``."""
+    source = f"{_policy_link(policy, f'{_escape(policy.title)}, version {_escape(version)}')} \u00b7 {_escape(heading)}"
+    body = normalize_markdown_lists(text)
+    quoted = "\n".join(f"> {line}" if line.strip() else ">" for line in body.split("\n"))
+    return f"**{source}**\n\n{quoted}"
+
+
 def _expand(block, resolver, out: Rendered) -> str:
     """The Markdown a directive block stands for; problems are appended to ``out``."""
     if block.kind == "text":
@@ -317,7 +330,7 @@ def _expand(block, resolver, out: Rendered) -> str:
     if not text.strip():
         out.problems.append(f'section "{block.section}" of policy "{block.title}" is empty')
         return ""
-    return f"{text}\n\n{_policy_link(policy, f'From {_escape(policy.title)}, version {_escape(version)}')}"
+    return _excerpt_block(policy, version, block.section, text)
 
 
 def render(template: str | None = None) -> Rendered:

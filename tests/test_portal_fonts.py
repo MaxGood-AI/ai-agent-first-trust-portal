@@ -255,7 +255,7 @@ def test_stylesheet_uses_the_variables():
     assert re.search(r"body\s*\{[^}]*font-family:\s*var\(--text-font\)", css)
     assert re.search(r"h1,\s*h2,\s*h3,\s*h4,\s*h5,\s*h6[^{]*\{[^}]*font-family:\s*var\(--heading-font\)", css)
     assert re.search(r"button,\s*input,\s*select,\s*textarea\s*\{[^}]*font:\s*inherit", css)
-    assert re.search(r"pre,\s*code[^{]*\{[^}]*font-family:\s*monospace", css)
+    assert re.search(r"pre,\s*code[^{]*\{[^}]*font-family:\s*var\(--font-mono\)", css)
     # The fallback values keep the pages unchanged when the attribute is absent.
     assert f"--text-font: {DEFAULT_STACK}" in css and f"--heading-font: {DEFAULT_STACK}" in css
 

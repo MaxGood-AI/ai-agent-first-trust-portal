@@ -205,7 +205,7 @@ def test_the_last_good_rendering_is_stored_with_a_digest_and_versions(broken_pol
     row = db.session.get(PeopleOrientationTemplate, "current")
     saved = row.last_render
     assert saved["sha256"] == orientation.render().sha256 and saved["policies"] == [["Acceptable Use", "1"]]
-    assert saved["sections"][0]["markdown"].startswith("Use a manager.")
+    assert saved["sections"][0]["markdown"].startswith("**[Acceptable Use, version 1](/policies/px) \u00b7 Passwords**\n\n> Use a manager.")
 
 
 # 6 -------------------------------------------------------------------------------------------------

@@ -710,9 +710,11 @@ def admin_audit_log():
 def admin_settings():
     from app.services.settings_service import (
         DEFAULT_FONT_STACK, get_portal_settings, PUBLIC_SECTIONS, SOC2_STAGES)
+    from app.services import theme
     settings = get_portal_settings()
     return render_template("admin/settings.html", settings=settings, soc2_stages=SOC2_STAGES,
-                           public_sections=PUBLIC_SECTIONS, default_font_stack=DEFAULT_FONT_STACK)
+                           public_sections=PUBLIC_SECTIONS, default_font_stack=DEFAULT_FONT_STACK,
+                           theme_groups=theme.token_groups(), theme_effective=theme.effective_tokens(settings["theme"]))
 
 
 @admin_bp.route("/settings", methods=["POST"])
@@ -723,8 +725,13 @@ def admin_settings_update():
 
     The public-sections checkboxes are applied only when the form carries its
     ``public_sections_form`` marker, so an unchecked set (every section
-    private) is distinguishable from a form without that fieldset.
+    private) is distinguishable from a form without that fieldset. The theme fields (``theme_<token key>``
+    inputs, ``theme_css``, the ``logo`` file and ``remove_logo``) are applied only when the form carries
+    its ``theme_form`` marker: the token inputs replace every stored override (blank = default), a
+    non-empty ``logo`` file replaces the logo and ``remove_logo`` removes it.
     """
+    import base64
+    from app.services import theme
     from app.services.settings_service import update_portal_settings
     data = {
         "company_legal_name": request.form.get("company_legal_name") or None,
@@ -745,6 +752,15 @@ def admin_settings_update():
     }
     if "public_sections_form" in request.form:
         data["public_sections"] = request.form.getlist("public_sections")
+    if "theme_form" in request.form:
+        data["theme"] = {token.key: request.form.get(f"theme_{token.key}", "") for token in theme.TOKENS}
+        data["theme_css"] = request.form.get("theme_css", "").replace("\r\n", "\n")
+        upload = request.files.get("logo")
+        image = upload.read(theme.MAX_LOGO_BYTES + 1) if upload and upload.filename else b""
+        if image:
+            data["logo"] = {"content_base64": base64.b64encode(image).decode("ascii")}
+        elif request.form.get("remove_logo"):
+            data["logo"] = None
     for field in ("legal_external_url", "website_url"):
         if data[field] and not is_http_url(data[field]):
             flash(f"{field.replace('_', ' ').capitalize()} must be an http(s) URL.", "error")

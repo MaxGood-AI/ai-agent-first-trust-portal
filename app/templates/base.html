@@ -6,6 +6,7 @@
     <title>{% block title %}Trust Portal{% endblock %} — {{ portal.company_brand_name }}</title>
     {% if session.get("member_id") %}<meta name="csrf-token" content="{{ csrf_token() }}">{% endif %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/portal.css') }}">
+    {% if portal.theme_css_url %}<link rel="stylesheet" href="{{ portal.theme_css_url }}">{% endif %}
     <script src="{{ url_for('static', filename='js/portal.js') }}" defer></script>
     {% block head %}{% endblock %}
 </head>
@@ -14,20 +15,20 @@
         <nav>
             {% set sections = portal.public_sections %}
             {% if "overview" in sections %}
-            <a href="{{ url_for('portal.index') }}" class="brand">{{ portal.company_brand_name }} Trust Portal</a>
+            <a href="{{ url_for('portal.index') }}" class="brand">{% if portal.logo_url %}<img class="brand-logo" src="{{ portal.logo_url }}" alt="{{ portal.company_brand_name }}"> <span class="brand-text">Trust Portal</span>{% else %}{{ portal.company_brand_name }} Trust Portal{% endif %}</a>
             {% else %}
-            <span class="brand">{{ portal.company_brand_name }} Trust Portal</span>
+            <span class="brand">{% if portal.logo_url %}<img class="brand-logo" src="{{ portal.logo_url }}" alt="{{ portal.company_brand_name }}"> <span class="brand-text">Trust Portal</span>{% else %}{{ portal.company_brand_name }} Trust Portal{% endif %}</span>
             {% endif %}
             <ul>
-                {% if "overview" in sections %}<li><a href="{{ url_for('portal.index') }}">Overview</a></li>{% endif %}
-                {% if "controls" in sections %}<li><a href="{{ url_for('portal.controls') }}">Controls</a></li>{% endif %}
-                {% if "policies" in sections %}<li><a href="{{ url_for('portal.policies') }}">Policies</a></li>{% endif %}
-                {% if "systems" in sections %}<li><a href="{{ url_for('portal.systems') }}">Systems</a></li>{% endif %}
-                {% if "vendors" in sections %}<li><a href="{{ url_for('portal.vendors') }}">Vendors</a></li>{% endif %}
-                {% if "vendors" in sections %}<li><a href="{{ url_for('portal.subprocessors') }}">Sub-processors</a></li>{% endif %}
-                {% if "risks" in sections %}<li><a href="{{ url_for('portal.risks') }}">Risks</a></li>{% endif %}
-                {% if "status" in sections %}<li><a href="{{ url_for('portal.status') }}">Status</a></li>{% endif %}
-                {% if "ai_transparency" in sections %}<li><a href="{{ url_for('portal.ai_transparency') }}">AI Transparency</a></li>{% endif %}
+                {% if "overview" in sections %}<li><a href="{{ url_for('portal.index') }}"{% if request.endpoint in ("portal.index",) %} aria-current="page"{% endif %}>Overview</a></li>{% endif %}
+                {% if "controls" in sections %}<li><a href="{{ url_for('portal.controls') }}"{% if request.endpoint in ("portal.controls", "portal.control_detail",) %} aria-current="page"{% endif %}>Controls</a></li>{% endif %}
+                {% if "policies" in sections %}<li><a href="{{ url_for('portal.policies') }}"{% if request.endpoint in ("portal.policies", "portal.policy_detail",) %} aria-current="page"{% endif %}>Policies</a></li>{% endif %}
+                {% if "systems" in sections %}<li><a href="{{ url_for('portal.systems') }}"{% if request.endpoint in ("portal.systems",) %} aria-current="page"{% endif %}>Systems</a></li>{% endif %}
+                {% if "vendors" in sections %}<li><a href="{{ url_for('portal.vendors') }}"{% if request.endpoint in ("portal.vendors",) %} aria-current="page"{% endif %}>Vendors</a></li>{% endif %}
+                {% if "vendors" in sections %}<li><a href="{{ url_for('portal.subprocessors') }}"{% if request.endpoint in ("portal.subprocessors",) %} aria-current="page"{% endif %}>Sub-processors</a></li>{% endif %}
+                {% if "risks" in sections %}<li><a href="{{ url_for('portal.risks') }}"{% if request.endpoint in ("portal.risks",) %} aria-current="page"{% endif %}>Risks</a></li>{% endif %}
+                {% if "status" in sections %}<li><a href="{{ url_for('portal.status') }}"{% if request.endpoint in ("portal.status",) %} aria-current="page"{% endif %}>Status</a></li>{% endif %}
+                {% if "ai_transparency" in sections %}<li><a href="{{ url_for('portal.ai_transparency') }}"{% if request.endpoint in ("portal.ai_transparency",) %} aria-current="page"{% endif %}>AI Transparency</a></li>{% endif %}
             </ul>
         </nav>
     </header>

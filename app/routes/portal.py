@@ -11,7 +11,7 @@ import functools
 import logging
 import os
 
-from flask import Blueprint, render_template, abort, redirect
+from flask import Blueprint, Response, render_template, abort, redirect, request
 
 from app.models import db, Control, System, Vendor, Policy, TestRecord, RiskRegister
 from app.security import is_http_url, render_markdown
@@ -34,6 +34,53 @@ def public_section(key):
             return view(*args, **kwargs)
         return wrapped
     return decorator
+
+
+IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
+SHORT_CACHE = "public, max-age=300"
+
+
+def _cacheable(response, version):
+    """Cache ``response`` for a year when the request's ``v`` is ``version``, else for five minutes."""
+    response.headers["Cache-Control"] = IMMUTABLE_CACHE if request.args.get("v") == version else SHORT_CACHE
+    return response
+
+
+@portal_bp.route("/theme.css")
+def theme_stylesheet():
+    """The portal's theme stylesheet: every design token at its effective value, then the theme CSS.
+
+    Public on every page, with no sign-in or setup requirement. A ``v`` query value equal to the
+    served body's version (``portal.theme_css_url``) is cached for a year; any other request for five minutes.
+    """
+    from app.models.portal_settings import PortalSettings
+    from app.services import theme
+
+    row = db.session.get(PortalSettings, 1)
+    body = theme.theme_css_body(row.theme_tokens if row else None, row.theme_css if row else None)
+    response = Response(body, content_type="text/css; charset=utf-8")
+    return _cacheable(response, theme.version_of(body))
+
+
+@portal_bp.route("/logo")
+def logo():
+    """The stored logo image, served with the media type its bytes show; 404 when no valid logo is set.
+
+    Public, cached like ``/theme.css`` (``v`` is the first 12 hex characters of the logo's SHA-256).
+    """
+    from app.models.portal_settings import PortalSettings
+    from app.services import theme
+
+    row = db.session.get(PortalSettings, 1)
+    if row is None or not row.logo_sha256 or not row.logo_data:
+        abort(404)
+    data = bytes(row.logo_data)
+    try:
+        media_type = theme.sniff_logo(data)
+    except theme.ThemeError:
+        abort(404)
+    response = Response(data, content_type=media_type)
+    return _cacheable(response, row.logo_sha256[:12])
 
 
 @portal_bp.route("/")

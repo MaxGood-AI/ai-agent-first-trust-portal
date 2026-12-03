@@ -1480,12 +1480,49 @@ def get_settings():
       - ApiKeyAuth: []
     responses:
       200:
-        description: Current portal settings
+        description: >
+          Current portal settings. Theme fields: theme (object of the stored design-token
+          overrides, token key to value), theme_css (the theme stylesheet or null), logo
+          ({"media_type", "sha256", "bytes"} or null), theme_css_url and logo_url (versioned public
+          URLs of /theme.css and /logo; logo_url is null without a logo).
       401:
         description: Missing or invalid API key
     """
     from app.services.settings_service import get_portal_settings
     return jsonify(get_portal_settings())
+
+
+@api_bp.route("/settings/theme-tokens", methods=["GET"])
+@require_api_key
+@require_admin
+def get_theme_tokens():
+    """List the design tokens an organisation can set (admin only).
+    ---
+    tags:
+      - Settings
+    security:
+      - ApiKeyAuth: []
+    responses:
+      200:
+        description: >
+          The token registry in order. Each token is the CSS custom property "--" plus its key
+          with "_" replaced by "-". kind is color, length, number, weight or font; default is the
+          value used when no override is stored.
+        content:
+          application/json:
+            example:
+              - key: color_brand
+                kind: color
+                default: "#1a365d"
+                description: Links, primary buttons, focus outline and the current navigation item.
+      401:
+        description: Missing or invalid API key
+      403:
+        description: Not a compliance admin
+    """
+    from app.services.theme import TOKENS
+    return jsonify([{"key": t.key, "kind": t.kind, "default": t.default, "description": t.description}
+                    for t in TOKENS])
 
 
 @api_bp.route("/settings", methods=["PUT"])
@@ -1498,9 +1535,53 @@ def update_settings():
       - Settings
     security:
       - ApiKeyAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            description: >
+              Any subset of the portal settings. Nothing is saved when any value is refused.
+            properties:
+              theme:
+                type: object
+                description: >
+                  Replaces all stored design-token overrides (token key to value; the keys are listed
+                  by GET /api/settings/theme-tokens). A value of "" or null means "use the default".
+                  Kinds: color (#rgb, #rrggbb or #rrggbbaa), length (0, a number with px, rem, em,
+                  %, vw, vh or ch, or clamp(), min(), max() or calc() of such lengths, at most 160
+                  characters), number (0 to 10), weight (100 to 900 in steps of 100) and font (a
+                  plain font-family list). An unknown key or an invalid value is a 400 naming the token.
+                additionalProperties:
+                  type: string
+              theme_css:
+                type: string
+                nullable: true
+                description: >
+                  Theme stylesheet for anything the tokens do not cover, served after the tokens by
+                  /theme.css. At most 262144 characters; refused (400) when it contains, in any
+                  letter case, @import, url(, <, a backslash, expression(, javascript:, behavior:
+                  or -moz-binding. null removes it.
+              logo:
+                type: object
+                nullable: true
+                description: >
+                  {"content_base64": "<base64>"} sets the logo; null removes it. At most 524288
+                  bytes after decoding; the media type is taken from the bytes (PNG, JPEG or WebP),
+                  never from the client; anything else is a 400.
+                properties:
+                  content_base64:
+                    type: string
+          example:
+            theme: {color_brand: "#0b5fff", width_page: "clamp(960px, 90vw, 1280px)"}
+            theme_css: ".prose blockquote { font-style: italic; }"
+            logo: null
     responses:
       200:
         description: Updated portal settings
+      400:
+        description: A value is refused; the error names the field or token and nothing was saved
       401:
         description: Missing or invalid API key
       403:

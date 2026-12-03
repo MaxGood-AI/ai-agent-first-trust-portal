@@ -12,8 +12,18 @@ published. The list is changed
 in Admin > Portal Settings or with ``PUT /api/settings``
 (``{"public_sections": [...]}``; ``null`` restores the default); every change
 is recorded in the audit log (``portal_settings`` is an audited table).
+
+Theme
+-----
+``theme`` (design-token overrides), ``theme_css`` (a theme stylesheet) and ``logo`` (an image) are
+validated by :mod:`app.services.theme`, stored in ``portal_settings`` and served by ``/theme.css`` and
+``/logo``. :func:`get_portal_settings` returns ``theme`` (the valid stored overrides), ``theme_css``,
+``logo`` (``{"media_type", "sha256", "bytes"}`` or None) and the versioned URLs ``theme_css_url`` and
+``logo_url``. The audit log records the stylesheet and the logo bytes as SHA-256 digests with their
+lengths.
 """
 
+import hashlib
 import re
 
 from flask import current_app
@@ -21,6 +31,7 @@ from markupsafe import Markup
 
 from app.models import db
 from app.models.portal_settings import PortalSettings
+from app.services import theme as theme_service
 
 # (key, label, public pages) of every public trust-portal section, in canonical order.
 PUBLIC_SECTIONS = (
@@ -190,6 +201,15 @@ def get_portal_settings():
         if isinstance(stored_sections, list) else list(DEFAULT_PUBLIC_SECTIONS)
     )
 
+    theme_overrides = theme_service.stored_overrides(db_settings.theme_tokens if db_settings else None)
+    theme_css = theme_service.valid_theme_css_or_none(db_settings.theme_css if db_settings else None)
+    logo = None
+    logo_url = None
+    if db_settings and db_settings.logo_sha256 and db_settings.logo_media_type:
+        logo = {"media_type": db_settings.logo_media_type, "sha256": db_settings.logo_sha256,
+                "bytes": db_settings.logo_length}
+        logo_url = f"/logo?v={db_settings.logo_sha256[:12]}"
+
     return {
         "company_legal_name": company_legal_name,
         "company_brand_name": company_brand_name,
@@ -205,6 +225,11 @@ def get_portal_settings():
         "public_sections": public_sections,
         "heading_font": effective_font_stack(db_settings.heading_font if db_settings else None),
         "text_font": effective_font_stack(db_settings.text_font if db_settings else None),
+        "theme": theme_overrides,
+        "theme_css": theme_css,
+        "theme_css_url": theme_service.theme_css_url(theme_overrides, theme_css),
+        "logo": logo,
+        "logo_url": logo_url,
     }
 
 
@@ -234,12 +259,39 @@ def validate_public_sections(value):
 URL_FIELDS = ("website_url", "legal_external_url")
 
 
+def _theme_columns(data):
+    """The ``portal_settings`` columns to write for the theme fields of ``data``, all validated.
+
+    ``theme`` -> ``theme_tokens``; ``theme_css`` -> the text with its SHA-256 and length; ``logo`` -> the
+    bytes with their media type (from the bytes), SHA-256 and length. Raises ValueError when a field is refused.
+    """
+    columns = {}
+    if "theme" in data:
+        columns["theme_tokens"] = theme_service.validate_theme(data["theme"]) or None
+    if "theme_css" in data:
+        css = theme_service.validate_theme_css(data["theme_css"])
+        raw = css.encode("utf-8") if css else None
+        columns.update(theme_css=css, theme_css_sha256=hashlib.sha256(raw).hexdigest() if raw else None,
+                       theme_css_length=len(css) if css else None)
+    if "logo" in data:
+        if data["logo"] is None:
+            columns.update(logo_data=None, logo_media_type=None, logo_sha256=None, logo_length=None)
+        else:
+            image = theme_service.decode_logo(data["logo"])
+            columns.update(logo_media_type=theme_service.sniff_logo(image), logo_data=image,
+                           logo_sha256=hashlib.sha256(image).hexdigest(), logo_length=len(image))
+    return columns
+
+
 def update_portal_settings(data, updated_by=None):
     """Create or update the single portal_settings row.
 
     Raises ValueError when a URL field is not an http(s) URL, ``public_sections``
     is invalid (see :func:`validate_public_sections`) or a font field is not a
-    plain font list (see :func:`validate_font_stack`); nothing is saved then.
+    plain font list (see :func:`validate_font_stack`), or ``theme``, ``theme_css`` or ``logo`` is refused
+    (:class:`app.services.theme.ThemeError`, a ValueError); nothing is saved then. ``theme`` replaces
+    every stored override, ``theme_css`` and ``logo`` replace the stored stylesheet and image (None
+    removes them).
     """
     from app.security import is_http_url
 
@@ -251,6 +303,7 @@ def update_portal_settings(data, updated_by=None):
     for field in FONT_FIELDS:
         if field in data:
             data = dict(data, **{field: validate_font_stack(data[field], field)})
+    theme_columns = _theme_columns(data)
     settings = db.session.get(PortalSettings, 1)
     if not settings:
         settings = PortalSettings(id=1)
@@ -266,6 +319,9 @@ def update_portal_settings(data, updated_by=None):
     for key in allowed_fields:
         if key in data:
             setattr(settings, key, data[key])
+
+    for column, value in theme_columns.items():
+        setattr(settings, column, value)
 
     if updated_by:
         settings.updated_by = updated_by

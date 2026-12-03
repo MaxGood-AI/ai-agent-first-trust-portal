@@ -101,6 +101,7 @@ REVISION_LOCKS = {
     "029": (("team_members", "person_obligations"), False),
     "030": (("team_members", "people_reminder_episodes"), False),
     "031": (("controls",), True),
+    "032": (("portal_settings",), False),
 }
 
 

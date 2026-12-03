@@ -27,14 +27,14 @@
 {% else %}
 <p class="lede">Read each section, tick the box under it when you have read and understood it, then accept the closing statement. You cannot use the rest of the portal until you finish.</p>
 {% endif %}
-{% if preamble_html %}<div class="orientation-preamble">{{ preamble_html }}</div>{% endif %}
+{% if preamble_html %}<div class="orientation-preamble prose">{{ preamble_html }}</div>{% endif %}
 <form method="POST" action="{{ url_for('people.orientation') }}" class="team-form" id="orientation-form">
     {{ csrf_field() }}
     <input type="hidden" name="rendered_sha256" value="{{ rendered.sha256 }}">
     {% for section in orientation_sections %}
     <section class="orientation-section" id="section-{{ loop.index0 }}" style="margin: 24px 0;">
         <h2>{{ section.title }}</h2>
-        <div class="orientation-body">{{ section.html }}</div>
+        <div class="orientation-body prose">{{ section.html }}</div>
         {% if not satisfied %}
         <div class="form-row"><label><input type="checkbox" name="section" value="{{ loop.index0 }}" required> I have read and understood this section</label></div>
         {% endif %}

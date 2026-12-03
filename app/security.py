@@ -29,6 +29,8 @@ through the API or admin UI; templates render stored URLs through the
 from __future__ import annotations
 
 import hmac
+import math
+import re
 import secrets
 from urllib.parse import unquote, urlsplit
 
@@ -98,11 +100,102 @@ ALLOWED_ATTRIBUTES = {
 
 # ----- markdown -----
 
+_FENCE_LINE = re.compile(r"^ {0,3}(```|~~~)")
+_LIST_ITEM = re.compile(r"^ *(?:[-*+]|\d{1,9}[.)])[ \t]+\S")
+_THEMATIC_BREAK = re.compile(r"^ {0,3}([-*_])(?: *\1){2,} *$")
+_SPACES = re.compile(r"^ *")
+
+
+def _is_list_item(line: str) -> bool:
+    """True for a bullet or numbered item line; a thematic break is never an item."""
+    return bool(_LIST_ITEM.match(line)) and not _THEMATIC_BREAK.match(line)
+
+
+def _rescale_run(run: list) -> None:
+    """Rewrite the indented lines of one list run (``run`` holds ``[index, line]`` pairs) so nesting
+    that uses fewer than four spaces per level uses four."""
+    indents = [len(_SPACES.match(line).group(0)) for _, line in run if _is_list_item(line)]
+    if not indents:
+        return
+    base = min(indents)
+    steps = [n - base for n in indents if n > base]
+    if base >= 4 or not steps or min(steps) >= 4:
+        return
+    width = min(steps)
+    for entry in run:
+        indent = len(_SPACES.match(entry[1]).group(0))
+        if indent > base:
+            entry[1] = " " * (base + math.ceil((indent - base) / width) * 4) + entry[1][indent:]
+
+
+def normalize_markdown_lists(text: str) -> str:
+    """Return ``text`` with lists in the form Python-Markdown parses.
+
+    A list item that directly follows a line of text gets a blank line before it, and a list whose
+    nested items are indented by fewer than four spaces per level is re-indented to four. Fenced code
+    blocks, tables, headings, blockquotes and thematic breaks are left as written, text without lists is
+    returned unchanged, and a second pass changes nothing.
+    """
+    if not text:
+        return text
+    lines = text.split("\n")
+    out: list = []
+    run: list = []  # [index in out, line] of the current list run
+    fence = None
+    previous_blank = True
+    previous_quote = False
+    previous_fenced = False
+    in_run = False
+
+    def close_run():
+        nonlocal in_run
+        if run:
+            _rescale_run(run)
+            for index, line in run:
+                out[index] = line
+            run.clear()
+        in_run = False
+
+    for line in lines:
+        match = _FENCE_LINE.match(line)
+        if fence is not None:
+            out.append(line)
+            if match and match.group(1) == fence:
+                fence = None
+            previous_blank, previous_quote, previous_fenced = False, False, True
+            continue
+        if match:
+            fence = match.group(1)
+            out.append(line)
+            previous_blank, previous_quote, previous_fenced = False, False, True
+            continue
+        if not line.strip():
+            out.append(line)
+            previous_blank, previous_quote, previous_fenced = True, False, False
+            continue
+        item = _is_list_item(line)
+        indented = line[:1] in (" ", "\t")
+        if in_run and previous_blank and not item and not indented:
+            close_run()
+        if item:
+            if not in_run:
+                if not previous_blank and not previous_quote and not previous_fenced:
+                    out.append("")
+                in_run = True
+            run.append([len(out), line])
+        elif in_run:
+            run.append([len(out), line])
+        out.append(line)
+        previous_blank, previous_quote, previous_fenced = False, line.lstrip().startswith(">"), False
+    close_run()
+    return "\n".join(out)
+
+
 def render_markdown(text: str | None) -> Markup:
     """Render markdown to HTML with raw HTML and unsafe URLs stripped."""
     if not text:
         return Markup("")
-    html = _markdown.markdown(text, extensions=MARKDOWN_EXTENSIONS)
+    html = _markdown.markdown(normalize_markdown_lists(text), extensions=MARKDOWN_EXTENSIONS)
     clean = nh3.clean(
         html,
         tags=ALLOWED_TAGS,

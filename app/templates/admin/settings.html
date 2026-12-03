@@ -13,7 +13,7 @@
 {% endif %}
 {% endwith %}
 
-<form method="post" action="{{ url_for('admin.admin_settings_update') }}">
+<form method="post" enctype="multipart/form-data" action="{{ url_for('admin.admin_settings_update') }}">
     {{ csrf_field() }}
     <h2>Company Information</h2>
     <div style="display: grid; gap: 0.75rem; max-width: 600px;">
@@ -42,6 +42,39 @@
         <label>Text font (a CSS font-family list; blank restores the default):
             <input type="text" name="text_font" maxlength="300" value="{{ settings.text_font if settings.text_font != default_font_stack else '' }}" placeholder="{{ default_font_stack }}" style="width: 100%;">
         </label>
+    </div>
+
+    <h2>Theme</h2>
+    <p>Every token is optional: a blank field uses the default shown as its placeholder. Colours are hex values (#rgb, #rrggbb or #rrggbbaa); lengths are 0 or a number with px, rem, em, %, vw, vh or ch, or clamp(), min(), max() or calc() of such lengths.</p>
+    <input type="hidden" name="theme_form" value="1">
+    {% for group_title, tokens in theme_groups %}
+    <fieldset style="margin-bottom: 1rem; max-width: 760px;">
+        <legend>{{ group_title }}</legend>
+        <div style="display: grid; gap: 0.75rem;">
+            {% for token in tokens %}
+            <label>{{ token.key }} <small>({{ token.description }})</small>
+                <span style="display: flex; gap: 0.5rem; align-items: center;">
+                    {% if token.kind == 'color' %}<span aria-hidden="true" title="Effective colour" style="display: inline-block; width: 1.5rem; height: 1.5rem; border: 1px solid #888; background: {{ theme_effective[token.key] }};"></span>{% endif %}
+                    <input type="text" name="theme_{{ token.key }}" maxlength="160" value="{{ settings.theme.get(token.key, '') }}" placeholder="{{ token.default }}" style="flex: 1;">
+                </span>
+            </label>
+            {% endfor %}
+        </div>
+    </fieldset>
+    {% endfor %}
+    <div style="display: grid; gap: 0.75rem; max-width: 760px;">
+        <label>Theme stylesheet (CSS for anything the tokens do not cover; at most 262144 characters; the portal refuses @import, url( and other constructs that load resources or run scripts):
+            <textarea name="theme_css" rows="8" style="width: 100%; font-family: monospace;">{{ settings.theme_css or '' }}</textarea>
+        </label>
+        <div>
+            <label>Logo (PNG, JPEG or WebP, at most 524288 bytes):
+                <input type="file" name="logo" accept="image/png,image/jpeg,image/webp">
+            </label>
+            {% if settings.logo_url %}
+            <p><img src="{{ settings.logo_url }}" alt="Current logo" style="max-height: 4rem;"></p>
+            <label><input type="checkbox" name="remove_logo" value="1"> Remove logo</label>
+            {% endif %}
+        </div>
     </div>
 
     <h2>SOC 2 Journey</h2>

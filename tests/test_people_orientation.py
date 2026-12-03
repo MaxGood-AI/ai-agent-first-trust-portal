@@ -128,7 +128,9 @@ def test_directives_insert_the_policy_section_a_link_and_the_controls(world):
     passwords, devices = rendered.sections
     assert "Use a password manager." in passwords["markdown"] and "Pick long passphrases." in passwords["markdown"]
     assert "Lock your screen." not in passwords["markdown"] and "## not a heading" in passwords["markdown"]
-    assert "[From Acceptable Use, version 2.1](/policies/p1)" in passwords["markdown"]
+    assert passwords["markdown"].startswith(
+        "**[Acceptable Use, version 2.1](/policies/p1) \u00b7 Passwords**\n\n> Use a password manager.")
+    assert "From Acceptable Use" not in passwords["markdown"]
     assert "[Acceptable Use, version 2.1](/policies/p1)" in devices["markdown"]
     assert "**HR-A - Control HR-A**" in devices["markdown"] and "**AUTH-A - Control AUTH-A**" in devices["markdown"]
     assert rendered.policies == [("Acceptable Use", "2.1")] and rendered.controls == ["HR-A", "AUTH-A"]
@@ -531,3 +533,72 @@ def test_a_failed_check_by_the_admin_for_themselves_is_still_rejected(world):
     submission = service.submit(admin, admin, obligation(admin, "check-identity"), {"fields": {"outcome": "fail"}})
     assert submission.review_status == "rejected"
     assert uuid.UUID(submission.id)
+
+
+# --- the excerpt form ---
+
+LIST_BODY = "# Acceptable Use\n\n## Passwords\n\n**Rules:**\n- Use a manager.\n  - Never reuse.\n- Rotate on breach.\n\nDone.\n"
+
+
+def test_an_excerpt_is_a_source_line_carrying_the_heading_then_a_blockquote(world):
+    rendered = orientation.render(TEMPLATE)
+    markdown = rendered.sections[0]["markdown"]
+    lines = markdown.split("\n")
+    assert lines[0] == "**[Acceptable Use, version 2.1](/policies/p1) \u00b7 Passwords**"
+    assert lines[1] == "" and lines[2] == "> Use a password manager."
+    from app.security import render_markdown
+
+    html = str(render_markdown(markdown))
+    assert html.startswith("<p><strong>") and 'href="/policies/p1"' in html
+    assert html.index("Passwords</strong></p>") < html.index("<blockquote>")
+
+
+def test_two_excerpts_in_a_row_stay_two_blockquotes(world):
+    world.bodies["p1"] = "# T\n\n## First\n\nOne.\n\n## Second\n\nTwo.\n"
+    rendered = orientation.render('## S\n\n{{policy "Acceptable Use" section "First"}}\n\n'
+                                  '{{policy "Acceptable Use" section "Second"}}\n')
+    assert rendered.problems == []
+    from app.security import render_markdown
+
+    html = str(render_markdown(rendered.sections[0]["markdown"]))
+    assert html.count("<blockquote>") == 2
+    assert html.index("First</strong>") < html.index("One.") < html.index("Second</strong>") < html.index("Two.")
+
+
+def test_a_heading_with_markdown_specials_is_escaped_in_the_source_line(world):
+    world.bodies["p1"] = "# T\n\n## A *b* [c]\n\ntext\n"
+    rendered = orientation.render('## S\n\n{{policy "Acceptable Use" section "A *b* [c]"}}\n')
+    assert rendered.problems == []
+    assert "\u00b7 A \\*b\\* \\[c\\]**" in rendered.sections[0]["markdown"]
+
+
+def test_a_list_in_an_excerpt_renders_as_a_list_inside_the_blockquote(world):
+    world.bodies["p1"] = LIST_BODY
+    rendered = orientation.render('## S\n\n{{policy "Acceptable Use" section "Passwords"}}\n')
+    from app.security import render_markdown
+
+    html = str(render_markdown(rendered.sections[0]["markdown"]))
+    quote = html[html.index("<blockquote>"):html.index("</blockquote>")]
+    assert quote.count("<ul>") == 2 and quote.count("<li>") == 3 and "Never reuse." in quote
+    assert "Done." in quote
+
+
+def test_completion_with_the_hash_of_the_old_excerpt_form_is_refused(world):
+    with_orientation(world)
+    sales = world.people["sales"]
+    rendered = orientation.render()
+    old = orientation.Rendered(preamble=rendered.preamble, sections=[
+        {"title": s["title"], "markdown": s["markdown"].replace("**[", "[From ", 1)} for s in rendered.sections])
+    assert old.sha256 != rendered.sha256
+    with pytest.raises(orientation.OrientationError) as caught:
+        orientation.complete(sales, old.sha256, {0, 1}, True)
+    assert caught.value.status == 409 and "changed while you were reading it" in str(caught.value)
+
+
+def test_a_completed_orientation_stays_valid_when_the_policy_text_changes(world):
+    with_orientation(world)
+    sales = world.people["sales"]
+    complete(sales)
+    world.bodies["p1"] = POLICY_BODY.replace("Use a password manager.", "- Use a hardware key.")
+    assert orientation.state_of(sales)[2]["status"] == "satisfied"
+    assert orientation.gate_applies(sales) is False
