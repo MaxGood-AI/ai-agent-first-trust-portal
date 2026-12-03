@@ -227,10 +227,10 @@ def create_team_member():
     person = None
     if role in ("human", "member"):
         person = {key: request.form.get(key, "").strip() or None
-                  for key in ("job_role", "manager_id", "start_date")}
+                  for key in ("job_role", "manager_id", "start_date", "end_date")}
 
     expires_at = None
-    if expires_at_str:
+    if expires_at_str and role not in ("human", "member"):  # a person's access ends with their End date
         from datetime import datetime, timezone
         try:
             expires_at = datetime.strptime(expires_at_str, "%Y-%m-%d").replace(

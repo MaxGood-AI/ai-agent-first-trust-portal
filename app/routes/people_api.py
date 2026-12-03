@@ -495,6 +495,12 @@ def update_person(person_id):
         description: Admin access required
       404:
         description: No such person
+      409:
+        description: >-
+          The change to `end_date` is refused (nothing changed): the person is a usable compliance admin,
+          the change sets or brings forward the end of their access (23:59:59 UTC on the End date), and no
+          other durable admin (a usable admin whose access never ends or ends more than 30 days away) would
+          remain. Extending an End date is never refused.
     """
     person = _person_or_404(person_id)
     if person is None:
@@ -510,6 +516,9 @@ def update_person(person_id):
     except service.PeopleError as exc:
         db.session.rollback()
         return _error(exc)
+    except team_service.LastAdminError as exc:
+        db.session.rollback()
+        return jsonify({"error": str(exc)}), 409
     return jsonify(service.person_dict(person))
 
 
@@ -1102,7 +1111,7 @@ def reconcile_people():
 @require_api_key
 @require_people_admin
 def remind_people():
-    """Run the escalating compliance reminders now (admin); ``dry_run`` reports without sending.
+    """Run the escalating compliance reminders and the access end notices now (admin); ``dry_run`` reports without sending.
     ---
     tags:
       - People
@@ -1122,8 +1131,11 @@ def remind_people():
       200:
         description: >-
           The run report, with the state of each channel (email, Discord), the number of recipients,
-          episodes started and ended, each email (recipient id, name, step, counts, status) and the hourly
-          Discord post (names, counts, status). Names and counts only; never addresses or item contents.
+          episodes started and ended, each email (recipient id, name, step, counts, status), the hourly
+          Discord post (names, counts, status) and `access_notices`: one entry per person and notice handled
+          in the run (`person_id`, `name`, `end_date`, `notice` 1 for seven days before the End date or 2 for
+          the day before, `recipients` count, `status` sent, failed, deferred, partial or would_send).
+          Names and counts only; never addresses or item contents.
       400:
         description: The body is not a JSON object, or dry_run is not a boolean
       401:

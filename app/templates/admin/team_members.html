@@ -77,13 +77,17 @@
         <label for="start_date">Start date (people only)</label>
         <input type="date" id="start_date" name="start_date">
     </div>
+    <div class="form-row">
+        <label for="end_date">End date (people only, optional)</label>
+        <input type="date" id="end_date" name="end_date">
+    </div>
     {% endif %}
     <div class="form-row">
         <label for="company">Company (optional)</label>
         <input type="text" id="company" name="company" placeholder="e.g. Acme Corp">
     </div>
     <div class="form-row">
-        <label for="expires_at">Access Expires (optional)</label>
+        <label for="expires_at">Access Expires (agents and clients, optional)</label>
         <input type="date" id="expires_at" name="expires_at">
     </div>
     <p class="text-muted">Human and member accounts are created by a human compliance admin only. Outside reviewers receive a
@@ -130,7 +134,7 @@
                 {% if link %}{{ link.state }}{% if link.sent_at %}, sent {{ link.sent_at.strftime('%Y-%m-%d %H:%M') }}{% endif %}<br>
                 <span class="text-muted">expires {{ link.expires_at.strftime('%Y-%m-%d %H:%M') }}; {% if link.claimed_at %}claimed {{ link.claimed_at.strftime('%Y-%m-%d %H:%M') }}{% else %}not claimed{% endif %}</span>{% endif %}
             </td>{% endif %}
-            <td>{{ member.expires_at.strftime('%Y-%m-%d') if member.expires_at else 'Never' }}</td>
+            <td>{{ member.access_ends_at.strftime('%Y-%m-%d') if member.access_ends_at else 'Never' }}</td>
             <td>
                 {% if not member.is_active %}
                     Inactive

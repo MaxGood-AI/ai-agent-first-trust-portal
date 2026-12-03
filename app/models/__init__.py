@@ -19,6 +19,7 @@ from app.models.person_requirement import PersonRequirement
 from app.models.person_obligation import PersonObligation
 from app.models.person_submission import PersonSubmission
 from app.models.people_reminder import PeopleReminderEpisode, PeopleReminderSend
+from app.models.people_access_notice import PeopleAccessNotice
 from app.models.people_key_claim import PeopleKeyClaim
 from app.models.people_orientation import PeopleOrientationTemplate
 from app.models.client import Client, ClientAgreement, ClientAgreementDownload, ProblemNotification
@@ -45,6 +46,6 @@ __all__ = [
     "EvidenceStoreObject", "EvidenceStoreSyncRun", "EvidenceStoreRetentionFloor", "EvidenceDocument",
     "EvidenceDocumentLink",
     "PersonRequirement", "PersonObligation", "PersonSubmission",
-    "PeopleReminderEpisode", "PeopleReminderSend", "PeopleKeyClaim", "PeopleOrientationTemplate",
+    "PeopleReminderEpisode", "PeopleReminderSend", "PeopleAccessNotice", "PeopleKeyClaim", "PeopleOrientationTemplate",
     "Client", "ClientAgreement", "ClientAgreementDownload", "ProblemNotification",
 ]

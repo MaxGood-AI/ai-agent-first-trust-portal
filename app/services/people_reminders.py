@@ -13,7 +13,8 @@ submission plus ``REVIEW_WINDOW``.
   moment, which the person may submit and that are not ``admin_record`` items.
 - Items the person cannot do themselves are the work of every active human compliance admin who may record
   them, never the subject: an overdue ``admin_record`` item, an item only an admin may see, and an overdue
-  offboarding item of a deactivated person. (A sole admin's own ``admin_record`` item stays their own.)
+  offboarding item of a person who has left, that is deactivated or past their End date
+  (``TeamMember.has_left``). (A sole admin's own ``admin_record`` item stays their own.)
 - Submissions waiting for review (from the later of the grace moment and the submission plus 24 hours). The reviewer is the person's manager when the manager
   may review the submission, otherwise every active human compliance admin who may
   (``people_permissions.may_review``; nobody reviews their own submission or an item about themselves).
@@ -55,6 +56,14 @@ SES error code). A ``claimed`` row is never sent again; a ``failed`` row is trie
 dry run takes no lock and writes nothing: no episode, no claim, no send. The Discord post goes first and has its own
 ``RUN_BUDGET_SECONDS``, as do the emails; an email the budget defers is recorded as a failed attempt
 (``BudgetDeferred``), so it ages into failing like any failure.
+
+The notice before access ends
+-----------------------------
+Each run first sends the notices of ``people_access_notices``: to every active human compliance admin, an email
+that an active person's access ends at 23:59 UTC on their End date, 7 days before and again the day before (each
+from 12:00 UTC on its day). It uses the same sender, lock, claim-then-send rule and dry run as the reminders and
+has its own ``RUN_BUDGET_SECONDS``; the report lists it as ``access_notices``. With email off nothing is claimed or
+sent. Details: ``app.services.people_access_notices``.
 """
 
 from __future__ import annotations
@@ -291,7 +300,7 @@ def collect_standings(now) -> dict:
             if own and requirement.kind != "admin_record":
                 add(subject, Entry("item", name, due, since))
                 continue
-            if not acting and not (not subject.is_active and requirement.phase == "offboarding"):
+            if not acting and not (subject.has_left and requirement.phase == "offboarding"):
                 continue
             recorders = recorders_for(requirement, subject)
             if not recorders and own:
@@ -654,9 +663,17 @@ def _run_locked(now, dry_run, send_email, post_discord, budget_seconds) -> dict:
             "email": "on" if email_on else "off: PEOPLE_REMINDER_EMAIL_FROM is not set",
             "discord": "on" if discord_on else "off: PEOPLE_REMINDER_DISCORD_WEBHOOK_URL is not set"},
         "warnings": [] if base else ["PORTAL_BASE_URL is not set: messages name the sign-in pages without a link"],
-        "emails": [], "email_failures": {"this_run": [], "failing_over_24h": []},
+        "access_notices": [], "emails": [], "email_failures": {"this_run": [], "failing_over_24h": []},
         "discord": {"named": [], "messages": 0, "status": "none"},
     }
+    from app.services import people_access_notices
+
+    notice_deadline = time.monotonic() + budget_seconds
+    report["access_notices"] = people_access_notices.run_notices(
+        now, dry_run, send_email, sender, base, company_name(), notice_deadline)
+    if time.monotonic() > notice_deadline and any(
+            e["status"] in ("deferred", "partial") for e in report["access_notices"]):
+        report["budget_exhausted"] = True
     standings = collect_standings(now)
     episodes, counts = _sync_episodes(standings, now, write=not dry_run)
     report["recipients"] = len(standings)

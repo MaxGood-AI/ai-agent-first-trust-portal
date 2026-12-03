@@ -11,7 +11,7 @@ set by ``team_service`` on the returned object).
 
 import hashlib
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 
 from app.models import db
 
@@ -102,15 +102,37 @@ class TeamMember(db.Model):
         return self.role in WRITER_ROLES
 
     @property
+    def access_ends_at(self):
+        """The moment access ends, a timezone-aware UTC datetime, or None when it never ends.
+
+        The earlier of ``expires_at`` (a naive value is UTC) and, for a person (``is_person``) with an
+        ``end_date``, 23:59:59 UTC on that date.
+        """
+        return self.access_ends_at_with(self.end_date)
+
+    def access_ends_at_with(self, end_date):
+        """The moment access would end with ``end_date`` as this member's End date (see ``access_ends_at``)."""
+        moments = []
+        if self.expires_at:
+            expires = self.expires_at
+            # Handle naive datetimes from SQLite (test environment)
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=timezone.utc)
+            moments.append(expires)
+        if self.is_person and end_date:
+            moments.append(datetime.combine(end_date, time(23, 59, 59), tzinfo=timezone.utc))
+        return min(moments) if moments else None
+
+    @property
     def is_expired(self):
-        if not self.expires_at:
-            return False
-        now = datetime.now(timezone.utc)
-        expires = self.expires_at
-        # Handle naive datetimes from SQLite (test environment)
-        if expires.tzinfo is None:
-            expires = expires.replace(tzinfo=timezone.utc)
-        return now > expires
+        """True once the current time is after ``access_ends_at``."""
+        ends = self.access_ends_at
+        return ends is not None and datetime.now(timezone.utc) > ends
+
+    @property
+    def has_left(self):
+        """True for a person who is deactivated or whose access has ended."""
+        return (not self.is_active) or self.is_expired
 
     def __repr__(self):
         return f"<TeamMember {self.name} ({self.role})>"

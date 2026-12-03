@@ -5,12 +5,16 @@ key is returned once, on the ``issued_api_key`` attribute of the member
 object that ``create_member`` / ``regenerate_key`` return.
 
 A *usable admin* is an active, unexpired compliance admin holding an API key;
-a *durable admin* is a usable admin without an expiry or whose expiry is more
-than ``DURABLE_ADMIN_MARGIN`` (30 days) away. The portal always keeps a
+a *durable admin* is a usable admin whose access never ends or ends more
+than ``DURABLE_ADMIN_MARGIN`` (30 days) away (``TeamMember.access_ends_at``: the earlier of the
+Access Expires date and, for a person, the End date). The portal always keeps a
 durable admin: ``deactivate_member`` refuses (``LastAdminError``) to
 deactivate a usable admin unless another durable admin remains, so an admin
 whose access ends soon never counts as the replacement of one whose access
-does not. Changes to admin membership (first-admin
+does not. Setting or bringing forward the End date of an existing usable admin
+(``people_service.apply_person_fields``: ``PUT /api/people/<id>`` and the Edit person form) is
+refused the same way (``LastAdminError``, nothing changed) when it would leave the member a non-durable
+admin and no other durable admin remains; extending an End date is never refused. Changes to admin membership (first-admin
 bootstrap, deactivation) take the transaction-scoped PostgreSQL advisory lock
 ``ADMIN_LOCK_KEY`` before they read the admins, so concurrent requests cannot
 together remove every usable admin or create two first admins.
@@ -181,14 +185,15 @@ def is_usable_admin(member):
 
 
 def is_durable_admin(member, now=None):
-    """True for a usable admin without an expiry or whose expiry is beyond DURABLE_ADMIN_MARGIN."""
+    """True for a usable admin whose access never ends or ends beyond DURABLE_ADMIN_MARGIN.
+
+    Access ends at ``access_ends_at``: the earlier of Access Expires and, for a person, the End date.
+    """
     if not is_usable_admin(member):
         return False
-    expires = member.expires_at
+    expires = member.access_ends_at
     if expires is None:
         return True
-    if expires.tzinfo is None:  # SQLite returns naive datetimes
-        expires = expires.replace(tzinfo=timezone.utc)
     return expires > (now or datetime.now(timezone.utc)) + DURABLE_ADMIN_MARGIN
 
 

@@ -254,7 +254,7 @@ def _requirement_entries(service, requirement, selector, people, stored, now, sc
                 state = _virtual_state(service, requirement, member)
             else:
                 state = service.evaluate(obligation, requirement, member, now, policies)
-            if not member.is_active and state["status"] == "satisfied":
+            if member.has_left and state["status"] == "satisfied":
                 continue  # a departed person's finished offboarding item
             system_key = key if selector.get("per_system") else None
             if system_key not in tests:

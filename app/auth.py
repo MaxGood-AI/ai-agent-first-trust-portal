@@ -268,6 +268,8 @@ def require_api_key(f):
         if member.is_expired:
             if _is_browser_request():
                 session.clear()
+                if member.is_person:
+                    return redirect(url_for("people.login", error="ended"))
                 return redirect(url_for("admin.client_login", error="expired"))
             return jsonify({"error": "API key has expired"}), 401
 

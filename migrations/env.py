@@ -73,7 +73,7 @@ WRITER_ORDER = (
     "git_commits", "git_sync_runs", "evidence_store_objects", "evidence_documents",
     "evidence_document_links", "evidence_store_sync_runs", "evidence_store_retention_floors", "policy_controls",
     "person_requirements", "person_obligations", "person_submissions", "people_reminder_episodes",
-    "people_reminder_sends", "people_key_claims", "people_orientation_templates", "clients", "client_agreements", "client_agreement_downloads",
+    "people_reminder_sends", "people_access_notices", "people_key_claims", "people_orientation_templates", "clients", "client_agreements", "client_agreement_downloads",
     "problem_notifications", "vendor_systems", "audit_log",
 )
 EVERY_TABLE = "*"
@@ -102,6 +102,7 @@ REVISION_LOCKS = {
     "030": (("team_members", "people_reminder_episodes"), False),
     "031": (("controls",), True),
     "032": (("portal_settings",), False),
+    "033": (("team_members",), False),
 }
 
 

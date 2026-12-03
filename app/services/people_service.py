@@ -161,7 +161,9 @@ def apply_person_fields(member, data, partial=True, actor=None):
     Only keys present in ``data`` change (``partial``), except that a new person takes all.
     ``actor`` is the person making the change: nobody changes their own job role, systems,
     manager or dates (403; another human compliance admin does). Raises :class:`PeopleError`
-    on invalid input; nothing is applied then.
+    on invalid input; nothing is applied then. Changing the ``end_date`` of an existing person
+    (``partial``) raises ``team_service.LastAdminError`` (nothing applied) when it would end a usable
+    admin's access within the durable-admin margin and no other durable admin would remain.
     """
     if not member.is_person:
         raise PeopleError("only human and member accounts hold per-person items")
@@ -185,8 +187,33 @@ def apply_person_fields(member, data, partial=True, actor=None):
         if changed:
             raise PeopleError(f"you cannot change your own {', '.join(changed)}: another human "
                               "compliance admin does", 403)
+    if partial and "end_date" in new and new["end_date"] != member.end_date:
+        _check_end_date_keeps_admin(member, new["end_date"])
     for name, value in new.items():
         setattr(member, name, value)
+
+
+def _check_end_date_keeps_admin(member, end_date) -> None:
+    """Raise ``team_service.LastAdminError`` when setting ``member.end_date`` to ``end_date`` would leave
+    the portal without a durable admin (see ``team_service``); applies nothing."""
+    from app.services import team_service  # team_service imports this module
+
+    team_service.lock_admin_membership()
+    if not team_service.is_usable_admin(member):
+        return
+    before = member.access_ends_at
+    after = member.access_ends_at_with(end_date)
+    if after is None or (before is not None and after >= before):
+        return  # no end of access, or a later one: extending is never refused
+    if after > datetime.now(timezone.utc) + team_service.DURABLE_ADMIN_MARGIN:
+        return  # the member stays a durable admin
+    if any(other.id != member.id and team_service.is_durable_admin(other)
+           for other in team_service.usable_admins()):
+        return
+    raise team_service.LastAdminError(
+        f"{member.name}'s End date cannot be set to {end_date.isoformat()}: the portal keeps its last "
+        "active compliance admin, and no other admin with a usable API key and no end of access (or "
+        "one more than 30 days away) would remain. Add or re-key such an admin first.")
 
 
 def known_job_roles() -> list:
@@ -251,16 +278,15 @@ def policy_state(rules) -> dict:
 def applies(requirement, member) -> bool:
     """True when ``requirement`` is active and covers ``member``'s role and job role.
 
-    A deactivated person is covered by an offboarding requirement only (once they have an
-    ``end_date``); an active person by every requirement the roles select.
+    A person who has left (deactivated, or past their End date or Access Expires date: ``has_left``) is
+    covered by an offboarding requirement only (once they have an ``end_date``); a person whose access
+    continues by every requirement the roles select.
     """
     if not requirement.active or not member.is_person:
         return False
-    if not member.is_active:
+    if member.has_left:
         if requirement.phase != "offboarding" or member.end_date is None:
             return False
-    elif member.is_expired:
-        return False
     selector = requirement.rules.get("applies_to") or {}
     person_roles = selector.get("person_roles") or list(PERSON_ROLES)
     if member.role not in person_roles:
@@ -462,8 +488,9 @@ def reconcile(now=None, rollup=True, person=None) -> dict:
                 counts["created"] += 1
         for key, obligation in by_key.items():
             if key not in wanted:
-                # Items of a deactivated person outside the offboarding phase stay as they are.
-                if member.is_active and obligation.status not in ("not_applicable",) + FROZEN_STATUSES:
+                # Items of a person who has left (deactivated or past their end date) outside the
+                # offboarding phase stay as they are.
+                if not member.has_left and obligation.status not in ("not_applicable",) + FROZEN_STATUSES:
                     obligation.status = "not_applicable"
                     counts["closed"] += 1
                 continue
@@ -1017,7 +1044,7 @@ def compliance_matrix(actor) -> dict:
         actor_scope = perms.scope(actor, person)
         for obligation in PersonObligation.query.filter_by(member_id=person.id).all():
             requirement = requirements.get(obligation.requirement_id)
-            if requirement is None or obligation.status == "not_applicable" or not person.is_active:
+            if requirement is None or obligation.status == "not_applicable" or person.has_left:
                 continue
             if requirement.id not in policies:
                 policies[requirement.id] = policy_state(requirement.rules)
@@ -1051,7 +1078,7 @@ def export_rows(actor) -> list:
             latest = item["submissions"][0] if item["submissions"] else None
             rows.append({
                 "person": person.name, "email": person.email, "job_role": person.job_role or "",
-                "active": "yes" if person.is_active else "no",
+                "active": "no" if person.has_left else "yes",
                 "requirement": item["name"], "subject": item["subject_key"], "phase": item["phase"],
                 "status": item["status"], "overdue": "yes" if item["overdue"] else "no",
                 "due_at": item["due_at"] or "", "satisfied_until": item["satisfied_until"] or "",

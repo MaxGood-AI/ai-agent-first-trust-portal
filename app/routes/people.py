@@ -51,6 +51,8 @@ def login():
     error = "Your session has expired. Sign in again." if request.args.get("error") == "invalid" else None
     if request.args.get("error") == "forbidden":
         error = "That page is not available to your account."
+    if request.args.get("error") == "ended":
+        error = "Your access to this portal has ended."
     return render_template("people/login.html", error=error, next_url=next_url)
 
 
@@ -386,6 +388,9 @@ def admin_update_person(person_id):
     except service.PeopleError as exc:
         db.session.rollback()
         _report_error(exc)
+    except team_service.LastAdminError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
     return redirect(url_for("people.person", person_id=person_id))
 
 

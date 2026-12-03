@@ -31,7 +31,7 @@ def test_migration_032_adds_nullable_columns_and_keeps_the_row(pg_url):
             assert columns[name]["nullable"] is True, name
         row = conn.execute(text(f"SELECT company_brand_name, {', '.join(COLUMNS)} FROM portal_settings")).one()
         assert tuple(row) == ("Kept",) + (None,) * len(COLUMNS)
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "032"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "033"
     engine.dispose()
 
 
