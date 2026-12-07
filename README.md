@@ -1,3 +1,5 @@
+NEVER add new vendors to the evidence without first checking that they are, in fact, actually vendors to MaxGood.work.
+
 # AI Agent-First Trust Portal
 
 ### Let AI agents get you to SOC 2 Type 2 compliance
