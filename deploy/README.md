@@ -1,5 +1,3 @@
-NEVER add new vendors to the evidence without first checking that they are, in fact, actually vendors to MaxGood.work.
-
 # Deploying the trust portal on AWS
 
 Two CloudFormation templates run the portal on Amazon Lightsail. Both deploy

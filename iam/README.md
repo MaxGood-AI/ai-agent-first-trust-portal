@@ -1,5 +1,3 @@
-NEVER add new vendors to the evidence without first checking that they are, in fact, actually vendors to MaxGood.work.
-
 # Trust Portal — AWS IAM policies
 
 `trust-portal-collector-policy.json` is the read-only IAM policy the evidence
