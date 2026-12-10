@@ -22,6 +22,7 @@ from app.auth import login_session, logout_session, require_api_key, require_peo
 from app.models import db, PersonObligation, PersonRequirement, PersonSubmission, TeamMember
 from app.routes.people_api import submission_data
 from app.security import csrf_exempt, render_markdown, safe_next_url
+from app.services import people_erasure
 from app.services import people_keylinks as keylinks
 from app.services import people_orientation as orient
 from app.services import people_permissions as perms
@@ -391,6 +392,26 @@ def admin_update_person(person_id):
     except team_service.LastAdminError as exc:
         db.session.rollback()
         flash(str(exc), "error")
+    return redirect(url_for("people.person", person_id=person_id))
+
+
+@people_bp.route("/admin/people/<person_id>/erase", methods=["POST"])
+@require_api_key
+@require_people_admin
+def admin_erase_person(person_id):
+    """Erase a deactivated person who never started: name and email are replaced for good."""
+    try:
+        changed = people_erasure.erase(person_id, actor=g.current_team_member)
+    except team_service.AccountPermissionError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("people.person", person_id=person_id)), 403
+    except people_erasure.ErasureRefused as exc:
+        flash(f"Not erased: {exc}.", "error")
+        return redirect(url_for("people.person", person_id=person_id))
+    if changed is None:
+        flash("Person not found.", "error")
+        return redirect(url_for("people.admin_people"))
+    flash("The person is erased: their name and email are replaced for good.", "success")
     return redirect(url_for("people.person", person_id=person_id))
 
 

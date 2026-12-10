@@ -34,7 +34,7 @@
     <button type="submit" class="btn-small">Add device</button>
 </form>
 
-{% if scope.manage %}
+{% if scope.manage and not person.is_erased %}
 <h2>Edit person</h2>
 <form method="POST" action="{{ url_for('people.admin_update_person', person_id=person.id) }}" class="team-form">
     {{ csrf_field() }}
@@ -56,6 +56,14 @@
 <form method="POST" action="{{ url_for('people.admin_issue_key', person_id=person.id) }}" class="inline-form">
     {{ csrf_field() }}
     <button type="submit" class="btn-small">Send a new key link</button>
+</form>
+{% endif %}
+{% if scope.manage and person.is_person and not person.is_active and not person.is_erased and person.id != g.current_team_member.id %}
+<h2>Erase person</h2>
+<p>Replaces the name and email of a deactivated person who never started, for good. The audit log keeps its history.</p>
+<form method="POST" action="{{ url_for('people.admin_erase_person', person_id=person.id) }}" class="inline-form">
+    {{ csrf_field() }}
+    <button type="submit" class="btn-small" data-confirm="Erase this person? Their name and email are replaced for good and cannot be restored. The audit log keeps its history.">Erase person</button>
 </form>
 {% endif %}
 {% endblock %}

@@ -20,6 +20,7 @@ from flask import Blueprint, Response, g, jsonify, request
 from app.auth import require_api_key, require_people_admin
 from app.models import db, PersonObligation, PersonRequirement, PersonSubmission, TeamMember
 from app.request_limits import loads_limited
+from app.services import people_erasure
 from app.services import people_keylinks as keylinks
 from app.services import people_permissions as perms
 from app.services import people_service as service
@@ -567,6 +568,54 @@ def issue_person_key(person_id):
         db.session.rollback()
         return jsonify({"error": str(exc)}), exc.status
     return jsonify({"id": person.id, "key_link": keylinks.api_status(result)})
+
+
+@people_api_bp.route("/people/<person_id>/erase", methods=["POST"])
+@require_api_key
+@require_people_admin
+def erase_person(person_id):
+    """Erase a person who never started (human compliance admin).
+    ---
+    tags:
+      - People
+    security:
+      - ApiKeyAuth: []
+    parameters:
+      - name: person_id
+        in: path
+        required: true
+        schema:
+          type: string
+    responses:
+      200:
+        description: >-
+          The person's name and email are replaced for good (name `Removed person`, email
+          `removed-<first 8 characters of the id>@removed.invalid`) and their job role, manager, dates, systems
+          and company cleared; the account stays deactivated and keyless, and the audit log keeps its history.
+          The body is `{"id", "erased": true, "changed": {table: rows changed}}`: counts only, never values.
+      401:
+        description: Missing or invalid API key
+      403:
+        description: Human compliance admin access required
+      404:
+        description: No such person
+      409:
+        description: >-
+          Refused with a one-line `error`, nothing changed. The person must be a deactivated person account
+          that is not the caller, not a compliance admin and not already erased; they must never have started
+          (no key held, no key link claimed, nothing submitted by them or on their items, nothing reviewed or
+          waived by them, nobody managed by them) and no row other than their own items, key links issued for
+          them, reminder episodes and access notices may refer to them.
+    """
+    try:
+        changed = people_erasure.erase(person_id, actor=_actor())
+    except team_service.AccountPermissionError as exc:
+        return jsonify({"error": str(exc)}), 403
+    except people_erasure.ErasureRefused as exc:
+        return jsonify({"error": str(exc)}), 409
+    if changed is None:
+        return jsonify({"error": "Person not found"}), 404
+    return jsonify({"id": person_id, "erased": True, "changed": changed})
 
 
 @people_api_bp.route("/people/<person_id>/obligations")

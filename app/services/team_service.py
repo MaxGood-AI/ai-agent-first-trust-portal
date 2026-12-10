@@ -124,11 +124,11 @@ def create_member(name, email, role, is_compliance_admin=False, company=None, ex
     db.session.add(member)
     db.session.commit()
     member.issued_api_key = api_key
-    _reconcile_person(member)
+    reconcile_person(member)
     return member
 
 
-def _reconcile_person(member):
+def reconcile_person(member):
     """Create or close ``member``'s items now (a person changed). A failure is logged: the daily
     reconcile catches up, and the rollup counts a person without items as outstanding meanwhile."""
     if not member.is_person:
@@ -251,7 +251,7 @@ def deactivate_member(member_id, *, actor):
     if member.is_person and member.end_date is None:
         member.end_date = datetime.now(timezone.utc).date()
     db.session.commit()
-    _reconcile_person(member)
+    reconcile_person(member)
     return member
 
 

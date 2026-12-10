@@ -19,6 +19,10 @@ ROLES = ("human", "agent", "client", "member")
 WRITER_ROLES = ("human", "agent")
 # Roles that are people with per-person compliance items (agents and clients have none).
 PERSON_ROLES = ("human", "member")
+# An erased person (``app.services.people_erasure``) is named and addressed with these: ``.invalid`` is reserved
+# (RFC 2606), so the address never delivers mail and is no real person's.
+ERASED_NAME = "Removed person"
+ERASED_EMAIL_DOMAIN = "removed.invalid"
 
 
 def generate_api_key() -> str:
@@ -96,6 +100,11 @@ class TeamMember(db.Model):
     def is_person(self) -> bool:
         """True for a human or self-service member: the roles that carry per-person compliance items."""
         return self.role in PERSON_ROLES
+
+    @property
+    def is_erased(self) -> bool:
+        """True for a person whose name and email were replaced (``people_erasure.erase``)."""
+        return (self.email or "").lower().endswith("@" + ERASED_EMAIL_DOMAIN)
 
     @property
     def can_write(self) -> bool:
