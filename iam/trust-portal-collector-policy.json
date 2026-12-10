@@ -15,6 +15,7 @@
       "Action": [
         "iam:ListUsers",
         "iam:ListAccessKeys",
+        "iam:ListUserTags",
         "iam:ListMFADevices",
         "iam:ListVirtualMFADevices",
         "iam:GetAccountPasswordPolicy",
@@ -48,6 +49,16 @@
       "Action": [
         "cloudtrail:DescribeTrails",
         "cloudtrail:GetTrailStatus"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "TrustPortalCollectorGuardDutyReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "guardduty:ListDetectors",
+        "guardduty:ListFindings",
+        "guardduty:GetFindings"
       ],
       "Resource": "*"
     },

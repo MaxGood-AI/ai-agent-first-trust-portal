@@ -161,7 +161,7 @@ Rules:
   AppUserIsNotOwner:
     Assertions:
       - Assert: !Not [!Equals [!Ref DatabaseAppUsername, !Ref DatabaseMasterUsername]]
-        AssertDescription: The portal refuses to serve as the owner; DatabaseAppUsername must differ from DatabaseMasterUsername.
+        AssertDescription: DatabaseAppUsername must differ from DatabaseMasterUsername.
   AttachNeedsDomain:
     RuleCondition: !Equals [!Ref AttachCustomDomain, 'true']
     Assertions:
@@ -345,8 +345,7 @@ Resources:
               physical_id = specs[0]["SecretId"] if specs else event.get("PhysicalResourceId", "portal-secrets")
               cfnresponse.send(event, context, status, {}, physical_id, reason=reason)
 
-  # The function acts only on its own SECRET_SPECS; Spec (the same text) only
-  # makes CloudFormation re-run it when the spec changes.
+  # Acts only on its SECRET_SPECS; Spec only re-runs it when the spec changes.
   PortalSecretValues:
     Type: Custom::PortalSecrets
     Properties:
@@ -388,7 +387,7 @@ Resources:
     Type: AWS::SecretsManager::Secret
     Properties:
       Name: !Sub ${OrgPrefix}-${AppName}-credentials-${EnvironmentName}
-      Description: !Sub Base access key injected into the container environment at deploy (deploy/aws/trust-portal.yaml, stack ${AWS::StackName}).
+      Description: !Sub Base access key injected into the container at deploy (deploy/aws/trust-portal.yaml, stack ${AWS::StackName}).
       SecretString: !Sub '{"AWS_ACCESS_KEY_ID":"${AccessKey}","AWS_SECRET_ACCESS_KEY":"${AccessKey.SecretAccessKey}"}'
 
   RuntimeRole:
@@ -413,12 +412,13 @@ Resources:
             Version: '2012-10-17'
             Statement:
               # BEGIN iam/trust-portal-collector-policy.json
-              - {"Sid": "TrustPortalCollectorSTS", "Effect": "Allow", "Action": ["sts:GetCallerIdentity"], "Resource": "*"}
-              - {"Sid": "TrustPortalCollectorIAMReadOnly", "Effect": "Allow", "Action": ["iam:ListUsers", "iam:ListAccessKeys", "iam:ListMFADevices", "iam:ListVirtualMFADevices", "iam:GetAccountPasswordPolicy", "iam:GetLoginProfile"], "Resource": "*"}
-              - {"Sid": "TrustPortalCollectorRDSReadOnly", "Effect": "Allow", "Action": ["rds:DescribeDBInstances"], "Resource": "*"}
-              - {"Sid": "TrustPortalCollectorS3ReadOnly", "Effect": "Allow", "Action": ["s3:ListAllMyBuckets", "s3:GetEncryptionConfiguration", "s3:GetBucketVersioning", "s3:GetBucketTagging", "s3:GetBucketPublicAccessBlock"], "Resource": "*"}
-              - {"Sid": "TrustPortalCollectorCloudTrailReadOnly", "Effect": "Allow", "Action": ["cloudtrail:DescribeTrails", "cloudtrail:GetTrailStatus"], "Resource": "*"}
-              - {"Sid": "TrustPortalCollectorCodeCommitList", "Effect": "Allow", "Action": ["codecommit:ListRepositories"], "Resource": "*"}
+              - {"Sid":"TrustPortalCollectorSTS","Effect":"Allow","Action":["sts:GetCallerIdentity"],"Resource":"*"}
+              - {"Sid":"TrustPortalCollectorIAMReadOnly","Effect":"Allow","Action":["iam:ListUsers","iam:ListAccessKeys","iam:ListUserTags","iam:ListMFADevices","iam:ListVirtualMFADevices","iam:GetAccountPasswordPolicy","iam:GetLoginProfile"],"Resource":"*"}
+              - {"Sid":"TrustPortalCollectorRDSReadOnly","Effect":"Allow","Action":["rds:DescribeDBInstances"],"Resource":"*"}
+              - {"Sid":"TrustPortalCollectorS3ReadOnly","Effect":"Allow","Action":["s3:ListAllMyBuckets","s3:GetEncryptionConfiguration","s3:GetBucketVersioning","s3:GetBucketTagging","s3:GetBucketPublicAccessBlock"],"Resource":"*"}
+              - {"Sid":"TrustPortalCollectorCloudTrailReadOnly","Effect":"Allow","Action":["cloudtrail:DescribeTrails","cloudtrail:GetTrailStatus"],"Resource":"*"}
+              - {"Sid":"TrustPortalCollectorGuardDutyReadOnly","Effect":"Allow","Action":["guardduty:ListDetectors","guardduty:ListFindings","guardduty:GetFindings"],"Resource":"*"}
+              - {"Sid":"TrustPortalCollectorCodeCommitList","Effect":"Allow","Action":["codecommit:ListRepositories"],"Resource":"*"}
               # END iam/trust-portal-collector-policy.json
               - Sid: TrustPortalCollectorCodeCommitRepositories
                 Effect: Allow

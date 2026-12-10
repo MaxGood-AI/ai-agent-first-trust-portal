@@ -25,7 +25,8 @@ operations from the code and fails when the policy and the code disagree.
 Each `Sid` maps to one service, all read-only:
 
 - `TrustPortalCollectorSTS` — identity detection (`sts:GetCallerIdentity`)
-- `TrustPortalCollectorIAMReadOnly` — users, access keys, MFA devices (assigned and virtual), password policy
+- `TrustPortalCollectorIAMReadOnly` — users, access keys, user tags, MFA devices (assigned and virtual), password policy
+- `TrustPortalCollectorGuardDutyReadOnly` — detectors and findings, read by the access key rotation check when `access_key_rotation_events` is on
 - `TrustPortalCollectorRDSReadOnly` — database instances
 - `TrustPortalCollectorS3ReadOnly` — bucket list, default encryption, versioning, public access block
 - `TrustPortalCollectorCloudTrailReadOnly` — trails and trail status

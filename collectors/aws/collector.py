@@ -24,6 +24,7 @@ AWS_REQUIRED_PERMISSIONS = [
     "iam:ListMFADevices",
     "iam:ListVirtualMFADevices",
     "iam:ListAccessKeys",
+    "iam:ListUserTags",
     "iam:GetAccountPasswordPolicy",
     "iam:GetLoginProfile",
     # S3
@@ -34,6 +35,10 @@ AWS_REQUIRED_PERMISSIONS = [
     "s3:GetBucketPublicAccessBlock",
     # RDS
     "rds:DescribeDBInstances",
+    # GuardDuty (access key rotation events check)
+    "guardduty:ListDetectors",
+    "guardduty:ListFindings",
+    "guardduty:GetFindings",
     # CloudTrail
     "cloudtrail:DescribeTrails",
     "cloudtrail:GetTrailStatus",
@@ -43,13 +48,19 @@ AWS_REQUIRED_PERMISSIONS = [
 CHECK_FUNCTIONS = [
     iam_checks.check_iam_mfa,
     iam_checks.check_password_policy,
-    iam_checks.check_access_key_age,
     s3_checks.check_s3_encryption,
     s3_checks.check_s3_versioning,
     s3_checks.check_s3_public_access_block,
     rds_checks.check_rds_encryption,
     rds_checks.check_rds_backups,
     cloudtrail_checks.check_cloudtrail_enabled,
+]
+
+# Checks configured by the collector's non-secret settings: called as ``fn(session, settings)``
+# with ``collector_config.config`` (see the ``iam_checks`` docstring for the access key settings).
+SETTINGS_CHECK_FUNCTIONS = [
+    iam_checks.check_access_key_age_for,
+    iam_checks.check_access_key_rotation_events,
 ]
 
 
@@ -71,10 +82,13 @@ class AWSCollector(BaseCollector):
                 )
             ]
 
+        settings = dict(self.config.config or {})
         results: list[CheckResult] = []
-        for fn in CHECK_FUNCTIONS:
+        calls = [(fn, (session,)) for fn in CHECK_FUNCTIONS]
+        calls += [(fn, (session, settings)) for fn in SETTINGS_CHECK_FUNCTIONS]
+        for fn, args in calls:
             try:
-                results.extend(fn(session))
+                results.extend(fn(*args))
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Check function %s raised", fn.__name__)
                 results.append(
