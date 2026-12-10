@@ -9,8 +9,6 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app import create_app
-from app.config import TestConfig
 from app.models import PersonObligation, PersonSubmission, TeamMember, TestRecord, db
 from app.models.team_member import hash_api_key
 from app.services import people_permissions as perms
@@ -18,15 +16,16 @@ from app.services import people_rollup, scheduler
 from app.services import people_service as service
 from app.services import team_service
 from tests.people_support import add_policy, add_tests, load_requirements, make_world, obligation
+from tests.conftest import reset_database
 
 KEY_RE = re.compile(r'<code class="issued-key-value">([^<]+)</code>')
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         load_requirements()
         add_tests()
         add_policy()
@@ -35,7 +34,6 @@ def app_ctx():
         db.session.commit()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

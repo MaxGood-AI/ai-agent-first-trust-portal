@@ -8,12 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import db
 from app.models.portal_settings import PortalSettings
 from app.services import team_service, theme
 from app.services.settings_service import get_portal_settings, update_portal_settings
+from tests.conftest import reset_database
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 24
@@ -23,13 +22,12 @@ CSS_FILE = Path(__file__).resolve().parent.parent / "app" / "static" / "css" / "
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

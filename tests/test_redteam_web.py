@@ -19,18 +19,18 @@ from app.models import (
 from app.security import safe_next_url
 from app.services import team_service
 from tests.conftest import TEST_CSRF_TOKEN, login, raw_client
+from tests.conftest import reset_database
 
 TEMPLATES_ROOT = os.path.join(os.path.dirname(os.path.dirname(__file__)), "app", "templates")
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

@@ -11,8 +11,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import DecisionLogEntry, DecisionLogSession, db
 from app.services import evidence_import_decision_logs as dl
 from app.services import team_service, transcript_ingest
@@ -23,16 +21,16 @@ from app.services.transcript_ingest import (
     normalize_agent_type,
     parse_transcript,
 )
+from tests.conftest import reset_database
 
 
 @pytest.fixture
-def app():
-    app = create_app(TestConfig)
+def app(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

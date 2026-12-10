@@ -4,8 +4,6 @@ import uuid
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import (
     CollectorConfig, CollectorRun, Control, Evidence, TestRecord, db,
 )
@@ -13,16 +11,16 @@ from app.services import compliance_engine, team_service
 from app.services.collector_executor import _resolve_test_record, execute_run
 from app.services.test_execution import apply_outcome
 from collectors.base import BaseCollector, CheckResult
+from tests.conftest import reset_database
 
 
 @pytest.fixture
-def app_ctx(monkeypatch):
-    app = create_app(TestConfig)
+def app_ctx(monkeypatch, shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 def _control():

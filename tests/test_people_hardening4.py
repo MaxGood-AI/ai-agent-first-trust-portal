@@ -17,23 +17,22 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import Control, PersonRequirement, PersonSubmission, System, TeamMember, TestRecord, db
 from app.services import people_rollup
 from app.services import people_service as service
 from app.services import team_service
 from app.services.evidence_import import import_dataset_file
 from tests.people_support import add_policy, add_tests, load_requirements, make_world, obligation
+from tests.conftest import reset_database
 
 LATER = timedelta(days=30)
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         load_requirements()
         add_tests()
         add_policy()
@@ -42,7 +41,6 @@ def app_ctx():
         db.session.commit()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 def h(member):

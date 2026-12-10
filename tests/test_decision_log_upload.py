@@ -7,10 +7,9 @@ import json
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from app import create_app
-from app.config import TestConfig
 from app.models import db, DecisionLogSession, DecisionLogEntry, DecisionLogTranscript
 from app.services import evidence_import, team_service
+from tests.conftest import reset_database
 
 
 SAMPLE_JSONL = "\n".join([
@@ -36,13 +35,12 @@ SAMPLE_JSONL = "\n".join([
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

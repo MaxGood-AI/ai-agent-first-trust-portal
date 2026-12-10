@@ -7,14 +7,13 @@ import re
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import db
 from app.models.portal_settings import PortalSettings
 from app.security import API_DOCS_CSP
 from app.services import team_service
 from app.services.settings_service import (
     DEFAULT_FONT_STACK, get_portal_settings, update_portal_settings, validate_font_stack)
+from tests.conftest import reset_database
 
 HEADING = 'Georgia, "Times New Roman", serif'
 TEXT = "Geneva, Verdana, sans-serif"
@@ -22,13 +21,12 @@ DEFAULT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-ser
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

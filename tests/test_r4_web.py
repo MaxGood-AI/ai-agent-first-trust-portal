@@ -19,6 +19,7 @@ from app.models import db, Control, DecisionLogSession, Evidence, Policy, TeamMe
 from app.services import team_service
 from app.services.settings_service import update_portal_settings
 from tests.conftest import login, raw_client
+from tests.conftest import reset_database
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MiB = 1024 * 1024
@@ -26,13 +27,12 @@ PUBLIC_IP = "93.184.215.14"
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

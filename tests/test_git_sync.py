@@ -18,8 +18,6 @@ from unittest.mock import MagicMock
 import pytest
 from cryptography.fernet import Fernet
 
-from app import create_app
-from app.config import TestConfig
 from app.models import (
     Control, DecisionLogEntry, DecisionLogSession, Evidence, PentestFinding, Policy, db,
 )
@@ -41,6 +39,7 @@ from app.services.git_sources.providers import (
     NotFoundError,
     TreeEntry,
 )
+from tests.conftest import reset_database
 
 ZERO_COUNTS = {"created": 0, "updated": 0, "unchanged": 0, "deleted": 0, "skipped": 0,
                "flagged": 0, "incomplete": 0, "errors": 0}
@@ -55,15 +54,14 @@ def counts(**values):
 # --------------------------------------------------------------------------
 
 @pytest.fixture
-def app(monkeypatch):
+def app(monkeypatch, shared_app):
     for name in ("COLLECTOR_ENCRYPTION_KEYS", "COLLECTOR_ENCRYPTION_KEY", "GITHUB_TOKEN"):
         monkeypatch.delenv(name, raising=False)
-    app = create_app(TestConfig)
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

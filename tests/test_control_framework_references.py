@@ -6,21 +6,19 @@ from pathlib import Path
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import Control, db
+from tests.conftest import reset_database
 
 MIGRATION = Path(__file__).resolve().parent.parent / "migrations" / "versions" / "031_control_framework_references.py"
 
 
 @pytest.fixture
-def app():
-    app = create_app(TestConfig)
+def app(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture(scope="module")

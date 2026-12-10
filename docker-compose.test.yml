@@ -1,4 +1,6 @@
-# Isolated unit-test stack: PostgreSQL 17 on tmpfs plus the "test" image stage.
+# Isolated unit-test stack: PostgreSQL 17 held entirely in memory (its data
+# directory, WAL and temporary files are on tmpfs, and it never flushes to
+# storage) plus the "test" image stage.
 # No container names and no host ports, so it never collides with a running
 # portal. Always use a unique project name:
 #
@@ -11,6 +13,7 @@ services:
       POSTGRES_DB: trust_portal_test
       POSTGRES_USER: trust_portal
       POSTGRES_PASSWORD: trust_portal
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:

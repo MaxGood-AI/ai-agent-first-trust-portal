@@ -585,7 +585,7 @@ docker compose -p tp-test-$$ -f docker-compose.test.yml run --rm tests
 docker compose -p tp-test-$$ -f docker-compose.test.yml down -v
 ```
 
-The `tests` service builds the Dockerfile `test` target, sets `TEST_DATABASE_URL`, and runs pytest with coverage of `app`, `cli` and `collectors` over `tests/` and `deploy/aws/tests/`; its exit code is pytest's. Inside the dev container, `docker exec trust-portal-dev pytest` runs the SQLite-backed tests and skips the PostgreSQL-backed ones. Coverage target: 80% or more. AWS is mocked with `moto` and GitHub with `unittest.mock`; tests make no network calls.
+The `tests` service builds the Dockerfile `test` target, sets `TEST_DATABASE_URL` to its own PostgreSQL 17 (data directory, WAL and temporary files on tmpfs, `fsync`, `synchronous_commit` and `full_page_writes` off; SQLite tests use in-memory databases), and runs pytest with coverage of `app`, `cli` and `collectors` over `tests/` and `deploy/aws/tests/`; its exit code is pytest's. Inside the dev container, `docker exec trust-portal-dev pytest` runs the SQLite-backed tests and skips the PostgreSQL-backed ones. Coverage target: 80% or more. AWS is mocked with `moto` and GitHub with `unittest.mock`; tests make no network calls.
 
 ## Self-hosting on a single server
 

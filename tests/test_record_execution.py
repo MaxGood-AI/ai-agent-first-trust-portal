@@ -4,22 +4,20 @@ import base64
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import db, Control, TestRecord, Evidence
 from app.models.audit_log import AuditLog
 from app.services import team_service
 from tests.conftest import login
+from tests.conftest import reset_database
 
 
 @pytest.fixture
-def app():
-    app = create_app(TestConfig)
+def app(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

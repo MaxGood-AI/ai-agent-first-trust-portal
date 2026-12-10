@@ -2,20 +2,18 @@
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import db
 from app.services import team_service
+from tests.conftest import reset_database
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

@@ -30,7 +30,6 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
 
 from app import create_app, runtime_config
-from app.config import TestConfig
 from app.models import CollectorConfig, CollectorRun, Policy, TeamMember, db
 from app.models.git_source import GitSource, GitSourceFile, GitSyncRun
 from app.models.team_member import hash_api_key
@@ -40,6 +39,7 @@ from app.services.evidence_import import import_directory
 from app.services.git_sources import service
 from cli import __main__ as cli_main
 from cli import admin_cmd, db_cmd, git_source_cmd, scaffold_cmd
+from tests.conftest import reset_database
 
 ENV_TO_CLEAR = (
     "PORTAL_SECRET_ID", "SECRET_KEY", "DATABASE_URL", "DATABASE_HOST", "DATABASE_PORT", "DATABASE_NAME",
@@ -553,13 +553,12 @@ def test_policy_title_and_category_parsing():
 
 
 @pytest.fixture
-def sqlite_app():
-    app = create_app(TestConfig)
+def sqlite_app(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 def test_scaffolded_repositories_import_sync_and_render(sqlite_app, tmp_path):

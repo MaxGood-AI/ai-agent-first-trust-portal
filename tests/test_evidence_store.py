@@ -12,13 +12,13 @@ from datetime import datetime, timezone
 import pytest
 
 from app import create_app
-from app.config import TestConfig
 from app.models import Control, db
 from app.models.evidence_store import EvidenceDocument, EvidenceDocumentLink, EvidenceStoreObject
 from app.services import team_service
 from app.services.evidence_store import keys, service, store
 from app.services.evidence_store import verify as store_verify
 from tests.conftest import login
+from tests.conftest import reset_database
 
 
 # --------------------------------------------------------------------------
@@ -225,14 +225,13 @@ def test_cursor_round_trip():
 # --------------------------------------------------------------------------
 
 @pytest.fixture
-def app(monkeypatch):
+def app(monkeypatch, shared_app):
     monkeypatch.delenv("EVIDENCE_STORE_BUCKET", raising=False)
-    app = create_app(TestConfig)
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture
@@ -436,18 +435,18 @@ def test_the_leader_queues_a_store_sync_at_leadership_and_then_every_hour(app, m
     assert queued == [app, app, app]
 
 
-def test_status_cli_without_a_bucket(app, monkeypatch, tmp_path):
+def test_status_cli_without_a_bucket(app, monkeypatch):
     from cli import evidence_store_cmd
 
-    db_file = tmp_path / "portal.db"
     monkeypatch.setenv("PORTAL_ENV", "test")
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file}")
+    monkeypatch.setenv("DATABASE_URL", "sqlite://")
     from app import runtime_config
 
     runtime_config._reset_for_tests()
     other = create_app()
     with other.app_context():
         db.create_all()
+    monkeypatch.setattr("app.create_app", lambda *args, **kwargs: other)  # the command runs on this in-memory app
     out = io.StringIO()
     args = type("Args", (), {"action": "status", "json": False})()
     assert evidence_store_cmd.run(args, out=out) == 0

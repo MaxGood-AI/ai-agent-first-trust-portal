@@ -5,13 +5,12 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import PeopleAccessNotice, db
 from app.services import people_access_notices as notices
 from app.services import people_reminders as reminders
 from app.services import team_service
 from tests.test_people_reminders import HOUR, only, world  # noqa: F401 - the shared fixture
+from tests.conftest import reset_database
 
 SENDER = "compliance@example.com"
 BASE = "https://portal.example.com"
@@ -33,13 +32,13 @@ class Transport:
 
 
 @pytest.fixture
-def env(monkeypatch):
+def env(monkeypatch, shared_app):
     monkeypatch.setenv("PEOPLE_REMINDER_EMAIL_FROM", SENDER)
     monkeypatch.setenv("PORTAL_BASE_URL", BASE)
     monkeypatch.delenv("PEOPLE_REMINDER_DISCORD_WEBHOOK_URL", raising=False)
-    app = create_app(TestConfig)
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         op = team_service.OPERATOR
         people = {
             "ada": team_service.create_member("Ada Admin", "ada@example.com", "human", is_compliance_admin=True,
@@ -63,7 +62,6 @@ def env(monkeypatch):
         app.transport = Transport()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 def run(env, now, **kwargs):

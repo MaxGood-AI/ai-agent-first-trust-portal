@@ -10,6 +10,15 @@
 # from ECR Public. The tag is immutable, so a commit whose image is already in
 # ECR is not rebuilt.
 #
+# Test database: PostgreSQL keeps its data directory (data, WAL and temporary
+# files) on tmpfs and never flushes to storage (fsync, synchronous_commit and
+# full_page_writes off), the same configuration as docker-compose.test.yml.
+#
+# Image layers: the newest image in ECR is pulled and named with --cache-from, and
+# the production image is built with its inline cache metadata, so the base
+# layers (system packages, the ncurses build, the Python requirements) are reused
+# from one build to the next and only layers whose inputs changed are rebuilt.
+#
 # Environment: IMAGE_REPOSITORY_URI (set by the project), SOURCE_COMMIT (set by
 # the pipeline from the source action). Exports IMAGE_URI to the Deploy stage.
 version: 0.2
@@ -33,17 +42,26 @@ phases:
           echo "Image $IMAGE_URI is already in ECR; tests passed when it was built."
         else
           ID="$CODEBUILD_BUILD_NUMBER"
+          export DOCKER_BUILDKIT=1
+          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${IMAGE_REPOSITORY_URI%%/*}"
+          CACHE_ARGS=""
+          CACHE_TAG=$(aws ecr describe-images --repository-name "$REPOSITORY_NAME" --query 'sort_by(imageDetails[?imageTags!=null], &imagePushedAt)[-1].imageTags[0]' --output text 2>/dev/null || true)
+          if [ -n "$CACHE_TAG" ] && [ "$CACHE_TAG" != "None" ] && docker pull "$IMAGE_REPOSITORY_URI:$CACHE_TAG" >/dev/null 2>&1; then
+            CACHE_ARGS="--cache-from $IMAGE_REPOSITORY_URI:$CACHE_TAG"
+          fi
           docker network create "tp-test-$ID"
           docker run -d --name "tp-db-$ID" --network "tp-test-$ID" \
+            --tmpfs /var/lib/postgresql/data \
             -e POSTGRES_DB=trust_portal_test -e POSTGRES_USER=trust_portal -e POSTGRES_PASSWORD=trust_portal \
-            public.ecr.aws/docker/library/postgres:17
+            public.ecr.aws/docker/library/postgres:17 \
+            -c fsync=off -c synchronous_commit=off -c full_page_writes=off
           ready=0
           for attempt in $(seq 1 60); do
             if docker exec "tp-db-$ID" pg_isready -h 127.0.0.1 -U trust_portal -d trust_portal_test >/dev/null 2>&1; then ready=1; break; fi
             sleep 2
           done
           [ "$ready" -eq 1 ] || { echo "PostgreSQL did not become ready"; exit 1; }
-          docker build --target test --tag "tp-test:$ID" .
+          docker build $CACHE_ARGS --target test --tag "tp-test:$ID" .
           STATUS=0
           docker run --rm --network "tp-test-$ID" \
             -e TEST_DATABASE_URL="postgresql://trust_portal:trust_portal@tp-db-$ID:5432/trust_portal_test" \
@@ -51,8 +69,7 @@ phases:
           docker rm -f "tp-db-$ID" >/dev/null
           docker network rm "tp-test-$ID" >/dev/null
           [ "$STATUS" -eq 0 ] || exit "$STATUS"
-          docker build --target production --build-arg PORTAL_VERSION="$IMAGE_TAG" --tag "$IMAGE_URI" .
-          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "${IMAGE_REPOSITORY_URI%%/*}"
+          docker build $CACHE_ARGS --target production --build-arg PORTAL_VERSION="$IMAGE_TAG" --build-arg BUILDKIT_INLINE_CACHE=1 --tag "$IMAGE_URI" .
           docker push "$IMAGE_URI"
         fi
       - echo "IMAGE_URI=$IMAGE_URI"

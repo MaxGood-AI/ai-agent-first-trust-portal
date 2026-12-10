@@ -5,12 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import (Client, ClientAgreement, ClientAgreementDownload, Control, ProblemNotification,
                         TestRecord, db)
 from app.services import client_notifications, people_reminders, team_service
 from tests.conftest import login
+from tests.conftest import reset_database
 
 HOOK = "https://discord.example/api/webhooks/1/secret-token"
 FALLBACK = "https://discord.example/api/webhooks/2/fallback-token"
@@ -25,13 +24,12 @@ def _no_webhook(monkeypatch):
 
 
 @pytest.fixture
-def app():
-    app = create_app(TestConfig)
+def app(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

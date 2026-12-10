@@ -191,9 +191,15 @@ docker compose -p tp-test-$$ -f docker-compose.test.yml run --rm tests
 docker compose -p tp-test-$$ -f docker-compose.test.yml down -v
 ```
 
-The `tests` service builds the Dockerfile `test` target and sets `TEST_DATABASE_URL` to its own PostgreSQL 17 on tmpfs; the exit code is pytest's. `pytest.ini` collects `tests` and `deploy/aws/tests`, and the image runs them with coverage of `app`, `cli` and `collectors`.
+The `tests` service builds the Dockerfile `test` target and sets `TEST_DATABASE_URL` to its own PostgreSQL 17; the exit code is pytest's. The test databases live in memory only: SQLite tests use in-memory databases, and PostgreSQL keeps its data directory (data, WAL, temporary files) on tmpfs and runs with `fsync=off`, `synchronous_commit=off` and `full_page_writes=off`, in `docker-compose.test.yml` and in the pipeline build (`deploy/aws/buildspec-build.yml`) alike. The pipeline build reuses the image layers of the newest image in ECR (`--cache-from`, inline cache metadata). `pytest.ini` collects `tests` and `deploy/aws/tests`, and the image runs them with coverage of `app`, `cli` and `collectors`.
 
 Inside the running dev container, `docker exec trust-portal-dev pytest` runs the SQLite-backed tests; the PostgreSQL-backed tests (audit triggers, advisory locks, migrations) are skipped there because `TEST_DATABASE_URL` is unset.
+
+Test fixtures (`tests/conftest.py`):
+
+- `shared_app` is one application with its in-memory SQLite schema per test module. A module's app fixture opens an application context on it and calls `reset_database()` (every row of every table deleted), and `shared_app`'s configuration is restored after every test, so each test starts from the same state and runs in any order.
+- `pg_url` is a new PostgreSQL database owned by a per-test login role (not a superuser; CREATEROLE). `migrated_pg_url` and `pg_app` give the same database already upgraded to the Alembic head: the migration chain runs once per test session into a template database, and each test's database is created from it (`CREATE DATABASE ... TEMPLATE`, objects reassigned to the test's owner role). Tests of the migrations themselves use `pg_url` and run the upgrade on an empty database.
+- `register_audit_middleware` attaches its `before_flush` listener once per process.
 
 Target: >= 80% coverage. Mock AWS with `moto` and GitHub with `unittest.mock`; tests make no network calls.
 

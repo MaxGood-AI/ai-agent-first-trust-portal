@@ -12,27 +12,25 @@ import tracemalloc
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import DecisionLogEntry, DecisionLogSession, DecisionLogTranscript, db
 from app.services import evidence_import_decision_logs as dl
 from app.services import team_service, transcript_ingest
 from app.services.evidence_import import import_decision_log
+from tests.conftest import reset_database
 
 MIB = 1024 * 1024
 REPO_PATH = "decision-logs/2026-03-16T120000Z_{}.jsonl"
 
 
 @pytest.fixture
-def app(monkeypatch):
+def app(monkeypatch, shared_app):
     for name in ("COLLECTOR_ENCRYPTION_KEYS", "COLLECTOR_ENCRYPTION_KEY", "GITHUB_TOKEN"):
         monkeypatch.delenv(name, raising=False)
-    app = create_app(TestConfig)
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 def rec(role, text, ts, msg_id, **extra):

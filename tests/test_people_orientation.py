@@ -6,8 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import (Control, PeopleOrientationTemplate, PersonObligation, PersonRequirement, PersonSubmission,
                         Policy, TeamMember, TestRecord, db)
 from app.services import governance_docs
@@ -18,6 +16,7 @@ from app.services import team_service
 from app.services.evidence_import import classify_path, import_dataset_file
 from tests.conftest import login
 from tests.people_support import add_policy, add_tests, load_requirements, make_world, obligation
+from tests.conftest import reset_database
 
 HTML = {"Accept": "text/html"}
 POLICY_BODY = """# Acceptable Use
@@ -61,10 +60,10 @@ ORIENTATION_ITEM = {"id": "orientation", "name": "Security awareness orientation
 
 
 @pytest.fixture
-def world(monkeypatch):
-    app = create_app(TestConfig)
+def world(monkeypatch, shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         load_requirements()
         add_tests()
         policy = add_policy("p1")
@@ -81,7 +80,6 @@ def world(monkeypatch):
         db.session.commit()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 def with_orientation(world, template=TEMPLATE, item=None):

@@ -10,16 +10,16 @@ from app.models import Control, db
 from app.security import render_markdown, safe_next_url
 from app.services import team_service
 from tests.conftest import login, raw_client
+from tests.conftest import reset_database
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

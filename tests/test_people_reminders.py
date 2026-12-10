@@ -7,14 +7,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import (PeopleReminderEpisode, PeopleReminderSend, PersonObligation, PersonRequirement,
                         PersonSubmission, TeamMember, db)
 from app.services import people_reminders as reminders
 from app.services import people_service as service
 from app.services import scheduler, team_service
 from tests.people_support import add_policy, add_tests, load_requirements, make_world, obligation
+from tests.conftest import reset_database
 
 HOUR = timedelta(hours=1)
 SENDER = "compliance@example.com"
@@ -43,13 +42,13 @@ class Transport:
 
 
 @pytest.fixture
-def world(monkeypatch):
+def world(monkeypatch, shared_app):
     monkeypatch.setenv("PEOPLE_REMINDER_EMAIL_FROM", SENDER)
     monkeypatch.setenv("PEOPLE_REMINDER_DISCORD_WEBHOOK_URL", WEBHOOK)
     monkeypatch.setenv("PORTAL_BASE_URL", BASE + "/")
-    app = create_app(TestConfig)
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         load_requirements()
         add_tests()
         add_policy()
@@ -64,7 +63,6 @@ def world(monkeypatch):
         app.transport = Transport()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 def go(world, offset=timedelta(0), dry_run=False):

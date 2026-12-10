@@ -17,8 +17,6 @@ from datetime import datetime, timezone
 import pytest
 import requests
 
-from app import create_app
-from app.config import TestConfig
 from app.models import DecisionLogEntry, DecisionLogSession, DecisionLogTranscript, db
 from app.models.git_source import GitSource, GitSourceFile
 from app.services import chunked_files, scheduler, team_service
@@ -29,20 +27,20 @@ from app.services.git_sources import service, sync
 from app.services.git_sources.providers import GitHubProvider, LocalDirectoryProvider
 
 from tests.test_git_sync import FakeProvider, base, counts, run_sync
+from tests.conftest import reset_database
 
 MIB = 1024 * 1024
 
 
 @pytest.fixture
-def app(monkeypatch):
+def app(monkeypatch, shared_app):
     for name in ("COLLECTOR_ENCRYPTION_KEYS", "COLLECTOR_ENCRYPTION_KEY", "GITHUB_TOKEN"):
         monkeypatch.delenv(name, raising=False)
-    app = create_app(TestConfig)
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

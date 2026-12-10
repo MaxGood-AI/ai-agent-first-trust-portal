@@ -15,8 +15,6 @@ import pytest
 from cryptography.fernet import Fernet
 from moto import mock_aws
 
-from app import create_app
-from app.config import TestConfig
 from app.models import (
     CollectorCheckResult,
     CollectorConfig,
@@ -33,20 +31,20 @@ from app.services.permission_prober import PermissionProber
 from app.services import scheduler
 from collectors.aws import AWSCollector
 from collectors.aws.collector import AWS_REQUIRED_PERMISSIONS
+from tests.conftest import reset_database
 
 
 @pytest.fixture
-def app_ctx(monkeypatch):
+def app_ctx(monkeypatch, shared_app):
     monkeypatch.setenv("COLLECTOR_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    app = create_app(TestConfig)
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

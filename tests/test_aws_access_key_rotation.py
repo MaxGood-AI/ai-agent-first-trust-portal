@@ -8,26 +8,24 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from app import create_app
-from app.config import TestConfig
 from app.models import AuditLog, CollectorConfig, TeamMember, db
 from collectors.aws import AWSCollector
 from collectors.aws.iam_checks import (
     check_access_key_age_for,
     check_access_key_rotation_events,
 )
+from tests.conftest import reset_database
 
 ON = {"access_key_rotation_events": True, "region": "us-east-1"}
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 def _session():

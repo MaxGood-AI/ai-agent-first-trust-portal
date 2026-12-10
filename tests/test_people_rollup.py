@@ -5,19 +5,18 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import Evidence, PersonRequirement, TestRecord, db
 from app.services import people_rollup
 from app.services import people_service as service
 from tests.people_support import REQUIREMENTS, add_policy, add_tests, load_requirements, make_world, obligation
+from tests.conftest import reset_database
 
 
 @pytest.fixture
-def world():
-    app = create_app(TestConfig)
+def world(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         load_requirements()
         add_tests()
         add_policy()
@@ -26,7 +25,6 @@ def world():
         db.session.commit()
         yield people
         db.session.remove()
-        db.drop_all()
 
 
 def undated(finding):

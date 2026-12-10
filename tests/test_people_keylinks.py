@@ -6,8 +6,6 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import PeopleKeyClaim, TeamMember, db
 from app.services import people_keylinks as keylinks
 from app.services import people_reminders as reminders
@@ -15,6 +13,7 @@ from app.services import people_service as service
 from app.services import scheduler, team_service
 from tests.conftest import login, raw_client
 from tests.people_support import add_policy, add_tests, load_requirements, make_world
+from tests.conftest import reset_database
 
 SENDER = "compliance@example.com"
 BASE = "https://portal.example.com"
@@ -37,12 +36,12 @@ class Mailbox:
 
 
 @pytest.fixture
-def world(monkeypatch):
+def world(monkeypatch, shared_app):
     monkeypatch.setenv("PEOPLE_REMINDER_EMAIL_FROM", SENDER)
     monkeypatch.setenv("PORTAL_BASE_URL", BASE + "/")
-    app = create_app(TestConfig)
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         load_requirements(None)
         add_tests()
         add_policy()
@@ -54,7 +53,6 @@ def world(monkeypatch):
         monkeypatch.setattr(keylinks, "_spawn", lambda job: job())  # the resend's background work runs inline
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 def admin_headers(member):

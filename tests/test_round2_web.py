@@ -14,11 +14,10 @@ import pytest
 import requests
 from requests.structures import CaseInsensitiveDict
 
-from app import create_app
-from app.config import TestConfig
 from app.models import db, Control, PentestFinding, Policy, RiskRegister, TeamMember
 from app.services import rate_limit, team_service
 from tests.conftest import login
+from tests.conftest import reset_database
 
 PUBLIC_IP = "93.184.215.14"
 DEFAULT_SECTIONS = ["overview", "status", "controls", "policies", "systems", "vendors",
@@ -26,13 +25,12 @@ DEFAULT_SECTIONS = ["overview", "status", "controls", "policies", "systems", "ve
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

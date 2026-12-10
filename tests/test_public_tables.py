@@ -5,11 +5,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app import create_app
-from app.config import TestConfig
 from app.models import CollectorCheckResult, CollectorConfig, CollectorRun, db
 from app.services.public_tables import latest_public_tables
 from app.services.settings_service import update_portal_settings
+from tests.conftest import reset_database
 
 PAGE = "ai_transparency"
 TITLE = "Services in production"
@@ -18,13 +17,12 @@ BASE = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture
-def app_ctx():
-    app = create_app(TestConfig)
+def app_ctx(shared_app):
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture

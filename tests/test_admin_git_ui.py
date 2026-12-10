@@ -7,28 +7,26 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from cryptography.fernet import Fernet
 
-from app import create_app
-from app.config import TestConfig
 from app.models import db
 from app.models.git_source import GitCommit, GitFileVersion, GitSource, GitSourceFile, GitSyncRun
 from app.services import scheduler, team_service
 from app.services.collector_encryption import decrypt_credentials
 from app.services.git_sources import service
 from tests.conftest import login
+from tests.conftest import reset_database
 
 HTML = {"Accept": "text/html"}
 ROLE_ARN = "arn:aws:iam::123456789012:role/git-reader"
 
 
 @pytest.fixture
-def app(monkeypatch):
+def app(monkeypatch, shared_app):
     monkeypatch.setenv("COLLECTOR_ENCRYPTION_KEYS", Fernet.generate_key().decode())
-    app = create_app(TestConfig)
+    app = shared_app
     with app.app_context():
-        db.create_all()
+        reset_database()
         yield app
         db.session.remove()
-        db.drop_all()
 
 
 @pytest.fixture
