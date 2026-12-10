@@ -28,6 +28,9 @@ The leader:
   created: fires missed during a leader handover, or while no leader ran,
   are coalesced into that one run. A schedule added or changed while a
   leader runs starts from the present;
+- queues the one follow-up run a trigger requested while a collector run was
+  active (``collector_triggers``), as soon as that run ends and on every
+  dispatch pass;
 - dispatches queued runs (``collector_run``, ``git_sync_runs`` and
   ``evidence_store_sync_runs`` rows with ``status = 'queued'``) to a small
   thread pool. "Run now" and "Sync now"
@@ -733,9 +736,26 @@ def execute_claimed(kind_name: str, run_id: str) -> str:
                      else "Run ended without recording a result")
         # Compare-and-set: applies only while the run is still running under our token.
         _fail_run(kind, run_id, error, token=token)
+        if kind_name == "collector":
+            _queue_collector_follow_ups(target_id)
         return "executed"
     finally:
         lock.release()
+
+
+def _queue_collector_follow_ups(config_id: str | None = None) -> None:
+    """Queue the run a trigger requested while a collector run was active (``collector_triggers``)."""
+    from app.models import db
+    from app.services import collector_triggers
+
+    try:
+        if config_id is None:
+            collector_triggers.queue_pending_follow_ups()
+        else:
+            collector_triggers.queue_follow_up(config_id)
+    except Exception:  # noqa: BLE001 - the dispatch pass queues it again
+        db.session.rollback()
+        logger.exception("Could not queue the follow-up run of collector %s", config_id or "(any)")
 
 
 def _fail_run(kind: JobKind, run_id: str, message: str, token: str) -> bool:
@@ -768,6 +788,7 @@ def queued_run_ids(kind_name: str, limit: int = 10) -> list[str]:
 def dispatch_once() -> int:
     """Execute every currently queued run synchronously (CLI, tests)."""
     executed = 0
+    _queue_collector_follow_ups()
     for kind_name in KINDS:
         for run_id in queued_run_ids(kind_name, limit=100):
             if execute_claimed(kind_name, run_id) == "executed":
@@ -1299,6 +1320,7 @@ class SchedulerService:
     def dispatch(self) -> None:
         if self._pool is None:
             return
+        _queue_collector_follow_ups()
         for kind_name in KINDS:
             for run_id in queued_run_ids(kind_name):
                 key = (kind_name, run_id)

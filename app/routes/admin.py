@@ -11,7 +11,7 @@ member (app.auth.consume_client_session); beyond it the sign-in answers 429.
 import uuid as _uuid
 from datetime import datetime, timezone
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, g, Response
+from flask import Blueprint, render_template, request, redirect, url_for, flash, g, Response, make_response
 from sqlalchemy.exc import IntegrityError
 
 from app.models import db, Control, System, Vendor, Policy, TestRecord, Evidence, RiskRegister, TeamMember
@@ -1013,6 +1013,13 @@ def collector_configure_form(name):
             signing_public_key = derive_public_key_b64(pem) if pem else None
         except (CollectorEncryptionError, ValueError):
             signing_public_key = None
+    return _render_collector_configure(name, config, return_to, signing_public_key)
+
+
+def _render_collector_configure(name, config, return_to=None, signing_public_key=None, trigger_secret=None):
+    """The collector page; ``trigger_secret`` is a new trigger secret, shown once."""
+    from app.services import collector_triggers
+
     return render_template(
         "admin/collector_configure.html",
         name=name,
@@ -1020,7 +1027,48 @@ def collector_configure_form(name):
         config=config,
         return_to=return_to,
         signing_public_key=signing_public_key,
+        trigger_credential=collector_triggers.active_credential(config) if config is not None else None,
+        trigger_secret=trigger_secret,
+        trigger_header=collector_triggers.TRIGGER_HEADER,
     )
+
+
+@admin_bp.route("/collectors/<name>/trigger-credential", methods=["POST"])
+@require_api_key
+@require_admin
+def collector_trigger_credential(name):
+    """Create, rotate or revoke the collector's trigger credential (``action`` = create | rotate | revoke).
+
+    A new secret is shown once, on the page this answers with, and is never stored.
+    """
+    from app.models.collector_config import CollectorConfig
+    from app.services import collector_triggers
+
+    config = CollectorConfig.query.filter_by(name=name).first() if name in _COLLECTOR_CATALOG else None
+    if config is None:
+        flash("Save the collector's configuration first.", "error")
+        return redirect(url_for("admin.collectors_list"))
+    action = request.form.get("action")
+    member = g.current_team_member
+    secret = None
+    if action == "create":
+        issued = collector_triggers.create(config, member)
+        if issued is None:
+            flash("This collector already has a trigger credential; rotate it to replace it.", "error")
+        else:
+            secret = issued[1]
+    elif action == "rotate":
+        secret = collector_triggers.rotate(config, member)[1]
+    elif action == "revoke":
+        if collector_triggers.revoke(config, member):
+            flash("Revoked the trigger credential.", "success")
+        else:
+            flash("This collector has no active trigger credential.", "error")
+    else:
+        flash("Unknown action.", "error")
+    response = make_response(_render_collector_configure(name, config, trigger_secret=secret))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @admin_bp.route("/collectors/<name>", methods=["POST"])

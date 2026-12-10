@@ -68,7 +68,7 @@ LOCK_RETRY_SECONDS = 0.05
 WRITER_ORDER = (
     "controls", "test_records", "policies", "evidence", "systems", "vendors", "risk_register",
     "pentest_findings", "team_members", "portal_settings", "collector_config", "collector_run",
-    "collector_check_result", "decision_log_sessions", "decision_log_entries",
+    "collector_check_result", "collector_trigger_credentials", "decision_log_sessions", "decision_log_entries",
     "decision_log_transcripts", "git_sources", "git_source_files", "git_file_versions",
     "git_commits", "git_sync_runs", "evidence_store_objects", "evidence_documents",
     "evidence_document_links", "evidence_store_sync_runs", "evidence_store_retention_floors", "policy_controls",
@@ -103,6 +103,7 @@ REVISION_LOCKS = {
     "031": (("controls",), True),
     "032": (("portal_settings",), False),
     "033": (("team_members",), False),
+    "034": (("collector_config", "team_members"), False),
 }
 
 

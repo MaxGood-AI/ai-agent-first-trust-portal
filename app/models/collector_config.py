@@ -50,6 +50,11 @@ class CollectorConfig(db.Model):
         nullable=True,
         comment="success | failure | partial | running",
     )
+    follow_up_requested_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=True,
+        comment="A trigger arrived while a run was active: one more run follows it",
+    )
     permission_check_at = db.Column(db.DateTime(timezone=True), nullable=True)
     permission_check_result = db.Column(
         db.JSON,

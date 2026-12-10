@@ -376,6 +376,39 @@
 
 <div id="action-result"></div>
 
+{% if config %}
+<h2>Event Trigger</h2>
+<p>
+    An event source runs this collector by calling
+    <code>POST {{ url_for('collectors_api.trigger_collector', name=name, _external=True) }}</code>
+    with the trigger credential in the <code>{{ trigger_header }}</code> header. The credential can queue a run of
+    this collector and do nothing else. While a run is active, the triggers that arrive meanwhile queue one more
+    run after it.
+</p>
+{% if trigger_secret %}
+<div class="flash flash-success">
+    <p>Copy this trigger credential now; it is shown once and stored only as a hash.</p>
+    <pre><code>{{ trigger_secret }}</code></pre>
+</div>
+{% endif %}
+<p>
+    {% if trigger_credential %}
+    Active credential created {{ trigger_credential.created_at.strftime('%Y-%m-%d %H:%M') }} UTC{% if trigger_credential.last_used_at %}, last used {{ trigger_credential.last_used_at.strftime('%Y-%m-%d %H:%M') }} UTC{% else %}, never used{% endif %}.
+    {% else %}
+    No trigger credential.
+    {% endif %}
+</p>
+<form method="POST" action="{{ url_for('admin.collector_trigger_credential', name=name) }}" class="collector-actions">
+    {{ csrf_field() }}
+    {% if trigger_credential %}
+    <button type="submit" name="action" value="rotate" class="btn-secondary">Rotate Credential</button>
+    <button type="submit" name="action" value="revoke" class="btn-secondary">Revoke Credential</button>
+    {% else %}
+    <button type="submit" name="action" value="create" class="btn-primary">Create Credential</button>
+    {% endif %}
+</form>
+{% endif %}
+
 {% if is_aws_backed %}
 <h2>Required IAM Permissions</h2>
 <p>

@@ -12,16 +12,28 @@ branch, every change carries a structured commit message with ``## Problem``,
     The account's CodeCommit repositories, and which of them are in the
     change-management scope.
 ``check_change_management``
-    For each repository in scope, every commit on the default branch within
-    the lookback window passes only when its message carries the three
-    sections, each a ``##`` heading line (any case) followed by text before
-    the next ``#`` or ``##`` heading; a closing paragraph of git trailers
-    (``Co-Authored-By:``, ``Signed-off-by:``) is not section text. A merge commit (more than one
-    parent) records no change of its own; the commits it brings in are
-    checked one by one. A repository with no commit in the window passes
-    with "no changes".
+    For each repository in scope, every commit on the default branch that
+    this check has not checked before passes only when its message carries
+    the three sections, each a ``##`` heading line (any case) followed by
+    text before the next ``#`` or ``##`` heading; a closing paragraph of git
+    trailers (``Co-Authored-By:``, ``Signed-off-by:``) is not section text. A
+    merge commit (more than one parent) records no change of its own; the
+    commits it brings in are checked one by one.
 
-The walk: the newest ``MAX_COMMITS_PER_REPO`` commits of the default branch,
+Each commit is checked once. A repository's marker is the head commit its
+latest completed check recorded (``detail["head_commit"]``); a run checks the
+commits reachable from the head and not from the marker, so a commit that
+lacks the sections fails the run that finds it (that run's result is the
+record of the exception) and the next run, finding no such commit, passes. A
+repository with no marker, or whose marker is no longer in the branch's
+history, checks the commits of the lookback window (below). A repository
+with no new commit passes with "no new commits". More new commits than the
+walk reads (``MAX_COMMITS_PER_REPO``) fail the run as ``incomplete``, and the
+head becomes the marker all the same.
+
+The lookback window: the commits of the last ``lookback_days`` days.
+
+The walk of the lookback window: the newest ``MAX_COMMITS_PER_REPO`` commits of the default branch,
 read breadth-first from its head through every parent, whatever their dates.
 A commit's date is its committer date (the author date when there is none),
 raised to the latest date among its ancestors read, since a commit cannot
@@ -42,17 +54,19 @@ most ``MAX_CHECK_NAME_LENGTH`` characters (the database column): a longer
 repository name is shortened and suffixed with a hash of the full name, and
 the full name is in the result's ``detail``.
 
-Each function takes a boto3 session and returns ``list[CheckResult]``. The
+Each function takes a boto3 session (and, for the change-management check, a
+``markers`` function that returns a repository's marker commit id or None) and returns ``list[CheckResult]``. The
 functions never raise; any exception becomes a ``status="error"`` result,
 which makes the collector run partial or failed.
 """
 
 import hashlib
+import heapq
 import logging
 import re
 from collections import deque
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 
 from app.services.git_sources.providers import _parse_codecommit_date
 from collectors.base import CheckResult
@@ -202,6 +216,21 @@ def check_repository_inventory(
         ]
 
 
+class _Reader:
+    """Reads a repository's commits once each (``GetCommit``)."""
+
+    def __init__(self, cc: Any, repository: str, now: datetime):
+        self.cc = cc
+        self.repository = repository
+        self.now = now
+        self.cache: dict[str, dict] = {}
+
+    def get(self, commit_id: str) -> dict:
+        if commit_id not in self.cache:
+            self.cache[commit_id] = _fetch_commit(self.cc, self.repository, commit_id, self.now)
+        return self.cache[commit_id]
+
+
 def _fetch_commit(cc: Any, repository: str, commit_id: str, now: datetime) -> dict:
     commit = cc.get_commit(repositoryName=repository, commitId=commit_id).get("commit") or {}
     committer = commit.get("committer") or {}
@@ -217,7 +246,7 @@ def _fetch_commit(cc: Any, repository: str, commit_id: str, now: datetime) -> di
     }
 
 
-def _read_commits(cc: Any, repository: str, head_commit_id: str, now: datetime) -> tuple[dict, set]:
+def _read_commits(reader: _Reader, head_commit_id: str) -> tuple[dict, set]:
     """Read the newest ``MAX_COMMITS_PER_REPO`` commits breadth-first from the
     head through every parent. Returns ``(commits by id, ids left unread)``."""
     commits: dict[str, dict] = {}
@@ -225,13 +254,72 @@ def _read_commits(cc: Any, repository: str, head_commit_id: str, now: datetime) 
     queued = {head_commit_id}
     while queue and len(commits) < MAX_COMMITS_PER_REPO:
         commit_id = queue.popleft()
-        commit = _fetch_commit(cc, repository, commit_id, now)
+        commit = reader.get(commit_id)
         commits[commit_id] = commit
         for parent_id in commit["parents"]:
             if parent_id not in queued:
                 queued.add(parent_id)
                 queue.append(parent_id)
     return commits, set(queue)
+
+
+_NEW = 1  # reachable from the head
+_OLD = 2  # reachable from the marker
+
+
+def _read_since(reader: _Reader, head: str, marker: str) -> tuple[dict, bool] | None:
+    """The commits reachable from ``head`` and not from ``marker``, read newest
+    first by date as ``git rev-list head ^marker`` does.
+
+    Returns ``(commits by id, incomplete)``, ``incomplete`` meaning the walk
+    stopped at ``MAX_COMMITS_PER_REPO`` commits with new commits unread; or
+    None when ``marker`` is not in the head's history (the whole history was
+    read) or no longer exists.
+    Raises when a commit cannot be read for any other reason.
+    """
+    flags: dict[str, int] = {}
+    popped: set[str] = set()
+    heap: list[tuple[float, str]] = []
+
+    def push(commit_id: str, flag: int) -> None:
+        flags[commit_id] = flag
+        heapq.heappush(heap, (-reader.get(commit_id)["dated"].timestamp(), commit_id))
+
+    def inherit(commit_id: str, flag: int) -> None:
+        """Give ``commit_id``'s parents ``flag``, reaching down through commits already read."""
+        stack = [commit_id]
+        while stack:
+            current = stack.pop()
+            for parent in reader.cache[current]["parents"]:
+                if parent not in flags:
+                    push(parent, flag)
+                elif flag & ~flags[parent]:
+                    flags[parent] |= flag
+                    if parent in popped:
+                        stack.append(parent)
+
+    try:
+        push(marker, _OLD)
+    except Exception as exc:  # noqa: BLE001
+        if getattr(exc, "response", {}).get("Error", {}).get("Code", "").startswith("CommitDoesNotExist"):
+            return None
+        raise
+    if head in flags:
+        flags[head] |= _NEW
+    else:
+        push(head, _NEW)
+    while heap and len(reader.cache) < MAX_COMMITS_PER_REPO + 1:  # the marker is read but not walked back
+        if all(flags[commit_id] & _OLD for _, commit_id in heap):
+            break
+        _, commit_id = heapq.heappop(heap)
+        popped.add(commit_id)
+        inherit(commit_id, flags[commit_id])
+    unread_new = any(not flags[commit_id] & _OLD for _, commit_id in heap)
+    if not flags[marker] & _NEW and not unread_new:
+        return None  # the whole history of the head was read and the marker is not in it
+    commits = {commit_id: reader.cache[commit_id] for commit_id in popped
+               if flags[commit_id] & _NEW and not flags[commit_id] & _OLD}
+    return commits, unread_new
 
 
 def _effective_dates(commits: dict[str, dict]) -> dict[str, datetime]:
@@ -257,9 +345,13 @@ def _short(commit_id: str) -> str:
 
 
 def _check_repository(
-    cc: Any, repository: str, lookback_days: int, cutoff: datetime, now: datetime
+    cc: Any, repository: str, lookback_days: int, cutoff: datetime, now: datetime,
+    marker: str | None = None,
 ) -> CheckResult:
     check_name = check_name_for(repository)
+    reader = _Reader(cc, repository, now)
+    since = None
+    marker_lost = False
     try:
         metadata = cc.get_repository(repositoryName=repository).get("repositoryMetadata") or {}
         branch = metadata.get("defaultBranch")
@@ -267,7 +359,14 @@ def _check_repository(
         if branch:
             head = (cc.get_branch(repositoryName=repository, branchName=branch)
                     .get("branch") or {}).get("commitId")
-        commits, unread = _read_commits(cc, repository, head, now) if head else ({}, set())
+        commits, unread, incomplete = {}, set(), False
+        if head and marker:
+            since = _read_since(reader, head, marker)
+            marker_lost = since is None
+        if since is not None:
+            commits, incomplete = since
+        elif head:
+            commits, unread = _read_commits(reader, head)
     except Exception as exc:  # noqa: BLE001
         logger.warning("codecommit_change_management failed on %s: %s", repository, exc)
         return CheckResult(
@@ -278,33 +377,46 @@ def _check_repository(
             detail={"repository": repository},
         )
 
-    effective = _effective_dates(commits)
-    in_window = [commit for commit_id, commit in commits.items() if effective[commit_id] >= cutoff]
-    incomplete = any(parent in unread for commit in in_window for parent in commit["parents"])
+    if since is None:
+        effective = _effective_dates(commits)
+        in_window = [commit for commit_id, commit in commits.items() if effective[commit_id] >= cutoff]
+        incomplete = any(parent in unread for commit in in_window for parent in commit["parents"])
+        window = f"in the last {lookback_days} days"
+        no_changes = f"no changes {window}"
+    else:
+        in_window = list(commits.values())
+        window = f"since {_short(marker)}"
+        no_changes = f"no new commits {window}"
     changes = [commit for commit in in_window if len(commit["parents"]) < 2]
     failing = [commit for commit in changes if missing_sections(commit["message"])]
     failing_ids = [_short(commit["commit_id"]) for commit in failing]
-    window = f"in the last {lookback_days} days"
     sections = ", ".join(f"## {name}" for name in REQUIRED_SECTIONS)
     detail = {
         "repository": repository,
         "branch": branch,
+        "head_commit": head,
+        "since_commit": marker if since is not None else None,
+        "marker_lost": marker_lost,
         "lookback_days": lookback_days,
-        "window_start": cutoff.isoformat(),
+        "window_start": cutoff.isoformat() if since is None else None,
         "commits": len(changes),
         "compliant": len(changes) - len(failing),
         "noncompliant": len(failing),
         "merge_commits": len(in_window) - len(changes),
         "failing_commits": failing_ids,
-        "commits_read": len(commits),
+        "commits_read": len(reader.cache) if since is not None else len(commits),
         "incomplete": incomplete,
         "max_commits": MAX_COMMITS_PER_REPO,
     }
     label = f"Repo {repository} ({branch})" if branch else f"Repo {repository}"
+    reach = "the new commits reach" if since is not None else "the window reaches"
     beyond = (
-        f"; the window reaches beyond the {len(commits)} commits read, so older commits "
-        "in it are unchecked (shorten lookback_days)"
+        f"; {reach} beyond the {detail['commits_read']} commits read, so older commits "
+        "in it are unchecked" + ("" if since is not None else " (shorten lookback_days)")
     ) if incomplete else ""
+    if marker_lost:
+        beyond += (f"; the previous check's commit {_short(marker)} is not in the branch history, "
+                   f"so the last {lookback_days} days are checked")
 
     if failing:
         listed = ", ".join(failing_ids[:MESSAGE_ID_LIMIT])
@@ -331,8 +443,8 @@ def _check_repository(
             message=f"{label}: the {len(changes)} commits {window} among those read carry {sections}{beyond}",
             detail=detail,
             evidence_description=(
-                f"CodeCommit repo {repository}: the {window} window reaches beyond the "
-                f"{len(commits)} commits read; the change record is verified only for those"
+                f"CodeCommit repo {repository}: the commits {window} reach beyond the "
+                f"{detail['commits_read']} commits read; the change record is verified only for those"
             ),
         )
     if not changes:
@@ -340,15 +452,15 @@ def _check_repository(
             check_name=check_name,
             status="pass",
             target_test_name=CHANGE_MANAGEMENT_TEST,
-            message=f"{label}: no changes {window}",
+            message=f"{label}: {no_changes}{beyond}",
             detail=detail,
-            evidence_description=f"CodeCommit repo {repository}: no changes {window}",
+            evidence_description=f"CodeCommit repo {repository}: {no_changes}",
         )
     return CheckResult(
         check_name=check_name,
         status="pass",
         target_test_name=CHANGE_MANAGEMENT_TEST,
-        message=f"{label}: all {len(changes)} commits {window} carry {sections}",
+        message=f"{label}: all {len(changes)} commits {window} carry {sections}{beyond}",
         detail=detail,
         evidence_description=(
             f"CodeCommit repo {repository}: all {len(changes)} commits {window} "
@@ -357,16 +469,31 @@ def _check_repository(
     )
 
 
+def _marker_of(markers: Callable[[str], str | None] | None, repository: str) -> str | None:
+    """The repository's marker; None when there is none or it cannot be read."""
+    if markers is None:
+        return None
+    try:
+        return markers(repository)
+    except Exception:  # noqa: BLE001 - without a marker the lookback window is checked
+        logger.exception("Could not read the marker of %s", repository)
+        return None
+
+
 def check_change_management(
     session: Any,
     repositories: list[str] | None = None,
     exclude_repositories: list[str] | None = None,
     lookback_days: int = 30,
     now: datetime | None = None,
+    markers: Callable[[str], str | None] | None = None,
 ) -> list[CheckResult]:
-    """Check every commit on each in-scope repository's default branch within
-    ``lookback_days`` for the structured change record (one result per
-    repository)."""
+    """Check each commit on each in-scope repository's default branch once for
+    the structured change record (one result per repository).
+
+    ``markers(repository)`` returns the head commit the repository's latest
+    completed check recorded, or None: the commits after it are checked, else
+    those within ``lookback_days``."""
     try:
         cc = session.client("codecommit")
         names = _list_repository_names(cc)
@@ -416,7 +543,8 @@ def check_change_management(
             in_scope = in_scope[:MAX_REPOSITORIES]
 
         for repository in in_scope:
-            results.append(_check_repository(cc, repository, lookback_days, cutoff, now))
+            results.append(_check_repository(
+                cc, repository, lookback_days, cutoff, now, marker=_marker_of(markers, repository)))
         return results
     except Exception as exc:  # noqa: BLE001
         logger.exception("codecommit_change_management check failed")

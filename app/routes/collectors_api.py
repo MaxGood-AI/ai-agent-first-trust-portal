@@ -15,6 +15,8 @@ from app.auth import require_admin, require_api_key
 from app.models import db
 from app.models.collector_config import CollectorConfig
 from app.models.collector_run import CollectorRun
+from app.security import csrf_exempt
+from app.services import collector_triggers, rate_limit
 from app.services.collector_encryption import (
     CollectorEncryptionError,
     encrypt_credentials,
@@ -487,3 +489,154 @@ def run_collector(name):
     body = _serialize_run(run)
     body["poll_url"] = f"/api/collectors/runs/{run.id}"
     return jsonify(body), (202 if created else 409)
+
+
+def _trigger_config_or_404(name):
+    config = CollectorConfig.query.filter_by(name=name).first()
+    if not config:
+        return None, (jsonify({"error": f"No collector named {name}"}), 404)
+    return config, None
+
+
+@collectors_api_bp.route("/collectors/<name>/trigger-credential", methods=["GET"])
+@require_api_key
+@require_admin
+def get_trigger_credential(name):
+    """Show whether the collector has an active trigger credential (its metadata; the secret is never returned).
+    ---
+    responses:
+      200:
+        description: "{active: bool, credential: {id, created_at, last_used_at} or null}"
+      404:
+        description: Collector not configured
+    """
+    config, error = _trigger_config_or_404(name)
+    if error:
+        return error
+    credential = collector_triggers.active_credential(config)
+    return jsonify({"active": credential is not None,
+                    "credential": collector_triggers.serialize(credential)}), 200
+
+
+@collectors_api_bp.route("/collectors/<name>/trigger-credential", methods=["POST"])
+@require_api_key
+@require_admin
+def create_trigger_credential(name):
+    """Create the collector's trigger credential; the secret is in this response only.
+
+    The credential can queue a run of this collector through
+    ``POST /api/collectors/<name>/trigger`` and do nothing else. Send it in the
+    ``X-Trigger-Key`` header. A collector has at most one active credential: while one
+    is active this answers 409 and ``POST .../trigger-credential/rotate`` replaces it.
+    ---
+    responses:
+      201:
+        description: "{credential: {...}, secret: <shown once>, header: X-Trigger-Key}"
+      404:
+        description: Collector not configured
+      409:
+        description: An active credential exists
+    """
+    config, error = _trigger_config_or_404(name)
+    if error:
+        return error
+    issued = collector_triggers.create(config, getattr(g, "current_team_member", None))
+    if issued is None:
+        return jsonify({"error": "This collector already has an active trigger credential; rotate it"}), 409
+    credential, secret = issued
+    response = jsonify({"credential": collector_triggers.serialize(credential), "secret": secret,
+                        "header": collector_triggers.TRIGGER_HEADER})
+    response.headers["Cache-Control"] = "no-store"
+    return response, 201
+
+
+@collectors_api_bp.route("/collectors/<name>/trigger-credential/rotate", methods=["POST"])
+@require_api_key
+@require_admin
+def rotate_trigger_credential(name):
+    """Revoke the collector's active trigger credential, if any, and issue a new one; the secret is in this response only.
+    ---
+    responses:
+      201:
+        description: "{credential: {...}, secret: <shown once>, header: X-Trigger-Key}"
+      404:
+        description: Collector not configured
+    """
+    config, error = _trigger_config_or_404(name)
+    if error:
+        return error
+    credential, secret = collector_triggers.rotate(config, getattr(g, "current_team_member", None))
+    response = jsonify({"credential": collector_triggers.serialize(credential), "secret": secret,
+                        "header": collector_triggers.TRIGGER_HEADER})
+    response.headers["Cache-Control"] = "no-store"
+    return response, 201
+
+
+@collectors_api_bp.route("/collectors/<name>/trigger-credential", methods=["DELETE"])
+@require_api_key
+@require_admin
+def revoke_trigger_credential(name):
+    """Revoke the collector's active trigger credential; its secret stops working at once.
+    ---
+    responses:
+      200:
+        description: Revoked
+      404:
+        description: Collector not configured or no active credential
+    """
+    config, error = _trigger_config_or_404(name)
+    if error:
+        return error
+    if not collector_triggers.revoke(config, getattr(g, "current_team_member", None)):
+        return jsonify({"error": "No active trigger credential"}), 404
+    return jsonify({"active": False}), 200
+
+
+def _body_exceeds_limit() -> bool:
+    limit = collector_triggers.MAX_BODY_BYTES
+    if request.content_length is not None:
+        return request.content_length > limit
+    return len(request.stream.read(limit + 1)) > limit
+
+
+@collectors_api_bp.route("/collectors/<name>/trigger", methods=["POST"])
+@csrf_exempt
+def trigger_collector(name):
+    """Queue a run of the collector because an event happened (event-triggered run).
+
+    Authenticated only by the collector's trigger credential in the ``X-Trigger-Key``
+    header; an admin key does not authenticate here. The body, for example an Amazon
+    EventBridge event, is not read: it may be at most 64 KiB. The run executes
+    asynchronously on the scheduler leader. When a run of the collector is already
+    queued, that run covers the event; when one is running, exactly one more run
+    follows it however many events arrive meanwhile. Every request counts against a
+    per-client volume limit, and every refused credential against the failed-attempt
+    limit (429 beyond either).
+    ---
+    responses:
+      202:
+        description: "{queued: true, outcome: queued | already_queued | follow_up_requested, run_id}; run_id is null when the scheduler queues the follow-up run"
+      401:
+        description: Missing, revoked or unknown credential, or a credential of another collector
+      409:
+        description: The collector is disabled
+      413:
+        description: Body over 64 KiB
+      429:
+        description: Too many requests
+    """
+    if rate_limit.is_limited("trigger_failed") or not rate_limit.consume(
+            "trigger", limit=rate_limit.TRIGGER_ATTEMPTS):
+        return jsonify({"error": "Too many requests. Try again later."}), 429
+    if _body_exceeds_limit():
+        return jsonify({"error": "Request body too large"}), 413
+    config = collector_triggers.authenticate(request.headers.get(collector_triggers.TRIGGER_HEADER), name)
+    if config is None:
+        rate_limit.record_failure("trigger_failed")
+        return jsonify({"error": "Invalid trigger credential"}), 401
+    if not config.enabled:
+        return jsonify({"error": f"Collector {name} is disabled"}), 409
+    if get_collector_class(name) is None:
+        return jsonify({"error": f"No collector class registered for {name}"}), 404
+    run, outcome = collector_triggers.trigger(config)
+    return jsonify({"queued": True, "outcome": outcome, "run_id": run.id if run else None}), 202

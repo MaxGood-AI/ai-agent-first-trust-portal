@@ -12,7 +12,17 @@ Configuration (``config.config``, every key optional):
     repositories the risk register designates as neither customer-facing
     nor processing customer data.
 ``lookback_days``
-    The window of default-branch commits checked, 1 to 365 days (default 30).
+    The window of default-branch commits checked, 1 to 365 days (default 30),
+    for a repository with no marker yet.
+
+Each commit is checked once. The marker of a repository is the head commit its
+latest completed run checked, read from that run's stored check result
+(``detail["head_commit"]``); a run checks the commits after it. A run that
+ends with an error leaves the marker where it was, and the result of a run
+that finds a commit without the change record stays in the run history as the
+record of that exception. The collector runs when an event queues it
+(``POST /api/collectors/git/trigger``, see ``app.services.collector_triggers``),
+on its cron schedule when it has one, and on "Run now".
 
 The checks are in ``collectors.git.codecommit_checks``.
 """
@@ -88,6 +98,41 @@ def _lookback_days(value) -> int | None:
     return days if 1 <= days <= MAX_LOOKBACK_DAYS else None
 
 
+def stored_marker(config_id: str | None, repository: str) -> str | None:
+    """The head commit of ``repository`` recorded by the latest completed run of the collector.
+
+    A completed run has a finish time, a ``success``, ``partial`` or ``failure`` status and no run-level
+    error; the check result is that run's ``pass`` or ``fail`` result for the repository.
+    """
+    from app.models import CollectorCheckResult, CollectorRun, db
+
+    if not config_id:
+        return None
+    try:
+        rows = (
+            db.session.query(CollectorCheckResult.detail)
+            .join(CollectorRun, CollectorRun.id == CollectorCheckResult.collector_run_id)
+            .filter(
+                CollectorRun.collector_config_id == config_id,
+                CollectorRun.finished_at.is_not(None),
+                CollectorRun.error_message.is_(None),
+                CollectorRun.status.in_(("success", "partial", "failure")),
+                CollectorCheckResult.check_name == codecommit_checks.check_name_for(repository),
+                CollectorCheckResult.status.in_(("pass", "fail")),
+            )
+            .order_by(CollectorRun.finished_at.desc())
+            .limit(5)
+            .all()
+        )
+    finally:
+        db.session.rollback()  # no transaction stays open while the collector works
+    for (detail,) in rows:
+        if isinstance(detail, dict) and detail.get("repository") == repository:
+            head = detail.get("head_commit")
+            return head if isinstance(head, str) and head else None
+    return None
+
+
 class GitCollector(BaseCollector):
     """Change-management evidence from source control."""
 
@@ -158,6 +203,7 @@ class GitCollector(BaseCollector):
                 repositories=repositories,
                 exclude_repositories=exclude_repositories,
                 lookback_days=lookback_days,
+                markers=lambda repository: stored_marker(getattr(self.config, "id", None), repository),
             )
         )
         return results

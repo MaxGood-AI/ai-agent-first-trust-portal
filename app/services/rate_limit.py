@@ -8,6 +8,10 @@ A successful authentication clears the client's counters for the bucket.
 The client is its IP address as seen after ``ProxyFix``. Windows older than
 a day are pruned by the scheduler's maintenance task.
 
+The ``trigger`` bucket (event-triggered collector runs) counts every request against its own volume
+limit ``TRIGGER_ATTEMPTS`` (120) per window; ``trigger_failed`` counts the requests whose credential was
+refused, at the configured limit.
+
 Configuration: ``AUTH_RATE_LIMIT_ATTEMPTS`` attempts per
 ``AUTH_RATE_LIMIT_WINDOW_SECONDS`` (defaults 10 per 900 s).
 """
@@ -21,7 +25,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app.models import db
 from app.models.auth_rate_limit import AuthRateLimitWindow
 
-BUCKETS = ("login", "client_login", "setup")
+TRIGGER_ATTEMPTS = 120
+BUCKETS = ("login", "client_login", "setup", "trigger", "trigger_failed")
 
 
 def client_key() -> str:
@@ -43,8 +48,10 @@ def _upsert():
     return pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert
 
 
-def consume(bucket: str) -> bool:
-    """Count one attempt; True when it is within the budget (the caller may proceed)."""
+def consume(bucket: str, limit: int | None = None) -> bool:
+    """Count one attempt; True when it is within the budget (the caller may proceed).
+
+    ``limit`` replaces the configured attempts per window for buckets that carry volume, not failures."""
     insert = _upsert()
     statement = insert(AuthRateLimitWindow).values(
         bucket=bucket, client_key=client_key(), window_start=_window_start(), attempts=1)
@@ -54,7 +61,7 @@ def consume(bucket: str) -> bool:
     ).returning(AuthRateLimitWindow.attempts)
     attempts = db.session.execute(statement).scalar()
     db.session.commit()
-    return attempts <= _limit()
+    return attempts <= (limit or _limit())
 
 
 def is_limited(bucket: str) -> bool:

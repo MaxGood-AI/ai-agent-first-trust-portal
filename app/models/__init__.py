@@ -28,6 +28,7 @@ from app.models.portal_settings import PortalSettings
 from app.models.collector_config import CollectorConfig
 from app.models.collector_run import CollectorRun
 from app.models.collector_check_result import CollectorCheckResult
+from app.models.collector_trigger_credential import CollectorTriggerCredential
 from app.models.auth_rate_limit import AuthRateLimitWindow
 from app.models.git_source import GitSource, GitSourceFile, GitFileVersion, GitCommit, GitSyncRun
 from app.models.audit_witness import AuditWitnessArming, AuditWitnessPublication
@@ -39,7 +40,7 @@ __all__ = [
     "Evidence", "TestRecord", "RiskRegister", "PentestFinding",
     "DecisionLogSession", "DecisionLogEntry", "DecisionLogTranscript", "PolicyVersion", "TeamMember",
     "AuditLog", "PortalSettings",
-    "CollectorConfig", "CollectorRun", "CollectorCheckResult",
+    "CollectorConfig", "CollectorRun", "CollectorCheckResult", "CollectorTriggerCredential",
     "AuthRateLimitWindow",
     "GitSource", "GitSourceFile", "GitFileVersion", "GitCommit", "GitSyncRun",
     "AuditWitnessArming", "AuditWitnessPublication",
