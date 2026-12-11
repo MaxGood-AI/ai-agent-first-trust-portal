@@ -607,9 +607,9 @@ def test_git_collector_runs_no_pull_request_or_approval_rule_checks(app_ctx):
         assert not getattr(cc, name).called, name
 
 
-def test_change_management_passes_when_every_commit_is_structured(app_ctx):
-    commits = _linear("a", [(1, STRUCTURED), (5, STRUCTURED), (20, STRUCTURED)])
-    results, _ = _run_git(repository_names=["repo-one"], repos={"repo-one": _repo(commits)})
+def test_change_management_without_a_marker_checks_the_head_commit_alone(app_ctx):
+    commits = _linear("a", [(1, STRUCTURED), (5, UNSTRUCTURED), (20, UNSTRUCTURED)])
+    results, cc = _run_git(repository_names=["repo-one"], repos={"repo-one": _repo(commits)})
 
     inventory = [r for r in results if r.check_name == "codecommit_inventory"][0]
     assert inventory.status == "pass"
@@ -620,57 +620,33 @@ def test_change_management_passes_when_every_commit_is_structured(app_ctx):
     assert change.target_test_name == "Change management process"
     assert change.detail["repository"] == "repo-one"
     assert change.detail["branch"] == "main"
-    assert change.detail["commits"] == 3
-    assert change.detail["compliant"] == 3
+    assert change.detail["checked"] == "head_commit"
+    assert change.detail["head_commit"] == commits[0][0]
+    assert change.detail["commits"] == 1
+    assert change.detail["compliant"] == 1
     assert change.detail["noncompliant"] == 0
     assert change.detail["failing_commits"] == []
     assert change.detail["incomplete"] is False
-    assert change.detail["commits_read"] == 3
-    assert "all 3 commits in the last 30 days" in change.message
+    assert change.detail["commits_read"] == 1
+    assert f"the head commit {commits[0][0][:7]} carries ## Problem, ## Solution, ## Verified" in change.message
+    assert [call.kwargs["commitId"] for call in cc.get_commit.call_args_list] == [commits[0][0]]
 
 
-def test_change_management_fails_and_names_unstructured_commits(app_ctx):
+def test_change_management_fails_on_a_head_commit_without_the_sections(app_ctx):
     empty_verified = "Fix\n\n## Problem\na\n\n## Solution\nb\n\n## Verified\n"
-    commits = _linear("a", [(1, STRUCTURED), (2, UNSTRUCTURED), (3, empty_verified)])
+    commits = _linear("a", [(1, empty_verified), (2, STRUCTURED)])
     results, _ = _run_git(repository_names=["repo-one"], repos={"repo-one": _repo(commits)})
 
     change = _change_results(results)["codecommit_change_management:repo-one"]
     assert change.status == "fail"
-    assert change.detail["commits"] == 3
-    assert change.detail["compliant"] == 1
-    assert change.detail["noncompliant"] == 2
-    short_ids = [commits[1][0][:7], commits[2][0][:7]]
-    assert change.detail["failing_commits"] == short_ids
-    assert ("2 of 3 commits in the last 30 days lack ## Problem, ## Solution, ## Verified with text"
+    assert change.detail["commits"] == 1
+    assert change.detail["noncompliant"] == 1
+    assert change.detail["failing_commits"] == [commits[0][0][:7]]
+    assert (f"the head commit {commits[0][0][:7]} lacks ## Problem, ## Solution, ## Verified with text"
             in change.message)
-    assert all(short_id in change.message for short_id in short_ids)
 
 
-def test_change_management_reads_past_old_commits_and_judges_by_date(app_ctx):
-    commits = _linear("a", [(1, STRUCTURED), (10, STRUCTURED), (45, UNSTRUCTURED), (60, UNSTRUCTURED)])
-    results, cc = _run_git(
-        {"lookback_days": 30}, repository_names=["repo-one"], repos={"repo-one": _repo(commits)})
-
-    change = _change_results(results)["codecommit_change_management:repo-one"]
-    assert change.status == "pass"
-    assert change.detail["commits"] == 2
-    assert change.detail["commits_read"] == 4
-    assert change.detail["lookback_days"] == 30
-    assert cc.get_commit.call_count == 4
-
-
-def test_backdated_commit_hides_neither_itself_nor_its_ancestors(app_ctx):
-    commits = _linear("a", [(400, STRUCTURED), (1, UNSTRUCTURED), (2, STRUCTURED), (90, STRUCTURED)])
-    results, _ = _run_git(repository_names=["repo-one"], repos={"repo-one": _repo(commits)})
-
-    change = _change_results(results)["codecommit_change_management:repo-one"]
-    assert change.status == "fail"
-    # The head, dated 400 days ago, has an in-window parent: it is in the window too.
-    assert change.detail["commits"] == 3
-    assert change.detail["failing_commits"] == [commits[1][0][:7]]
-
-
-def test_backdated_unstructured_head_is_judged(app_ctx):
+def test_change_management_judges_the_head_commit_whatever_its_date(app_ctx):
     commits = _linear("a", [(400, UNSTRUCTURED), (1, STRUCTURED)])
     results, _ = _run_git(repository_names=["repo-one"], repos={"repo-one": _repo(commits)})
 
@@ -679,49 +655,32 @@ def test_backdated_unstructured_head_is_judged(app_ctx):
     assert change.detail["failing_commits"] == [commits[0][0][:7]]
 
 
-def test_change_management_lookback_days_widens_the_window(app_ctx):
-    commits = _linear("a", [(1, STRUCTURED), (45, UNSTRUCTURED)])
-    results, _ = _run_git(
-        {"lookback_days": 60}, repository_names=["repo-one"], repos={"repo-one": _repo(commits)})
+def test_change_management_empty_repository_passes(app_ctx):
+    results, _ = _run_git(repository_names=["empty"])
 
-    change = _change_results(results)["codecommit_change_management:repo-one"]
-    assert change.status == "fail"
-    assert change.detail["failing_commits"] == [commits[1][0][:7]]
-
-
-def test_change_management_repository_without_recent_changes_passes(app_ctx):
-    commits = _linear("a", [(40, UNSTRUCTURED)])
-    results, _ = _run_git(repository_names=["quiet", "empty"], repos={"quiet": _repo(commits)})
-
-    changes = _change_results(results)
-    quiet = changes["codecommit_change_management:quiet"]
-    assert quiet.status == "pass"
-    assert quiet.detail["commits"] == 0
-    assert "no changes in the last 30 days" in quiet.message
-    empty = changes["codecommit_change_management:empty"]
+    empty = _change_results(results)["codecommit_change_management:empty"]
     assert empty.status == "pass"
     assert empty.detail["branch"] is None
-    assert "no changes" in empty.message
+    assert empty.detail["commits"] == 0
+    assert "no commits" in empty.message
 
 
-def test_change_management_checks_merged_commits_not_the_merge(app_ctx):
+def test_change_management_merge_head_without_a_marker_records_no_change(app_ctx):
     merge = "m" * 40
     main_parent = "b" * 40
     side = "c" * 40
-    base = "d" * 40
     commits = [
         (merge, [main_parent, side], 1, "Merge branch 'main' of origin"),
-        (main_parent, [base], 2, STRUCTURED),
-        (side, [base], 3, UNSTRUCTURED),
-        (base, [], 50, STRUCTURED),
+        (main_parent, [], 2, STRUCTURED),
+        (side, [], 3, UNSTRUCTURED),
     ]
     results, _ = _run_git(repository_names=["repo-one"], repos={"repo-one": _repo(commits)})
 
     change = _change_results(results)["codecommit_change_management:repo-one"]
-    assert change.status == "fail"
-    assert change.detail["commits"] == 2
+    assert change.status == "pass"
+    assert change.detail["commits"] == 0
     assert change.detail["merge_commits"] == 1
-    assert change.detail["failing_commits"] == [side[:7]]
+    assert "is a merge commit, which records no change of its own" in change.message
 
 
 def test_change_management_excludes_repositories(app_ctx):
@@ -771,32 +730,6 @@ def test_git_collector_respects_repo_filter(app_ctx):
     assert "not among the account's CodeCommit repositories" in missing.message
 
 
-def test_change_management_window_beyond_the_walk_fails_as_incomplete(app_ctx, monkeypatch):
-    monkeypatch.setattr(codecommit_checks, "MAX_COMMITS_PER_REPO", 3)
-    commits = _linear("a", [(1, STRUCTURED)] * 6)
-    results, cc = _run_git(repository_names=["busy"], repos={"busy": _repo(commits)})
-
-    change = _change_results(results)["codecommit_change_management:busy"]
-    assert change.status == "fail"
-    assert change.detail["commits"] == 3
-    assert change.detail["noncompliant"] == 0
-    assert change.detail["incomplete"] is True
-    assert "the window reaches beyond the 3 commits read" in change.message
-    assert cc.get_commit.call_count == 3
-
-
-def test_change_management_walk_bound_inside_closed_window_passes(app_ctx, monkeypatch):
-    monkeypatch.setattr(codecommit_checks, "MAX_COMMITS_PER_REPO", 3)
-    commits = _linear("a", [(1, STRUCTURED), (2, STRUCTURED), (40, UNSTRUCTURED), (50, UNSTRUCTURED)])
-    results, cc = _run_git(repository_names=["repo"], repos={"repo": _repo(commits)})
-
-    change = _change_results(results)["codecommit_change_management:repo"]
-    assert change.status == "pass"
-    assert change.detail["incomplete"] is False
-    assert change.detail["commits"] == 2
-    assert cc.get_commit.call_count == 3
-
-
 def test_change_management_bounds_repositories(app_ctx, monkeypatch):
     monkeypatch.setattr(codecommit_checks, "MAX_REPOSITORIES", 2)
     results, cc = _run_git(repository_names=["r1", "r2", "r3"])
@@ -839,10 +772,6 @@ def test_change_management_listing_failure_is_an_error(app_ctx):
 
 
 @pytest.mark.parametrize("overrides, problem", [
-    ({"lookback_days": 0}, "lookback_days must be a whole number from 1 to 365"),
-    ({"lookback_days": 366}, "lookback_days must be a whole number from 1 to 365"),
-    ({"lookback_days": "soon"}, "lookback_days must be a whole number from 1 to 365"),
-    ({"lookback_days": True}, "lookback_days must be a whole number from 1 to 365"),
     ({"exclude_repositories": {"a": 1}}, "exclude_repositories must be a list of repository names"),
     ({"repositories": [1, 2]}, "repositories must be a list of repository names"),
 ])
@@ -853,42 +782,34 @@ def test_git_collector_rejects_invalid_configuration(app_ctx, overrides, problem
     assert not cc.get_repository.called
 
 
-def test_git_collector_accepts_a_single_excluded_name_and_numeric_text(app_ctx):
+def test_git_collector_accepts_a_single_excluded_name(app_ctx):
     results, _ = _run_git(
-        {"exclude_repositories": "internal", "lookback_days": "7"},
+        {"exclude_repositories": "internal"},
         repository_names=["internal", "app"],
         repos={"app": _repo(_linear("a", [(3, STRUCTURED)]))},
     )
     changes = _change_results(results)
     assert set(changes) == {"codecommit_change_management:app"}
-    assert changes["codecommit_change_management:app"].detail["lookback_days"] == 7
+    assert changes["codecommit_change_management:app"].status == "pass"
 
 
-def test_git_form_settings_parse_repository_lists_and_window():
+def test_git_form_settings_parse_repository_lists():
     settings = parse_form_settings({
         "repositories": "alpha\n\n beta \n",
         "exclude_repositories": " internal-tools \n\nsandbox\n",
-        "lookback_days": " 14 ",
     })
     assert settings == {
         "repositories": ["alpha", "beta"],
         "exclude_repositories": ["internal-tools", "sandbox"],
-        "lookback_days": 14,
     }
 
 
 def test_git_form_settings_blank_fields():
-    assert parse_form_settings({"repositories": "  \n", "exclude_repositories": "", "lookback_days": ""}) == {
+    assert parse_form_settings({"repositories": "  \n", "exclude_repositories": ""}) == {
         "repositories": None,
         "exclude_repositories": [],
     }
     assert parse_form_settings({}) == {}
-
-
-@pytest.mark.parametrize("lookback", ["0", "366", "soon", "7.5"])
-def test_git_form_settings_reject_lookback_outside_range(lookback):
-    with pytest.raises(ValueError, match="lookback_days must be a whole number from 1 to 365"):
-        parse_form_settings({"lookback_days": lookback})
 
 
 # ============================================================================
@@ -1251,7 +1172,6 @@ def test_admin_form_submit_git_config(client, admin):
             "credential_mode": "task_role",
             "region": "ca-central-1",
             "repositories": "alpha\nbeta\n",
-            "lookback_days": "60",
         },
         follow_redirects=False,
     )
@@ -1259,7 +1179,6 @@ def test_admin_form_submit_git_config(client, admin):
     config = CollectorConfig.query.filter_by(name="git").one()
     assert config.config["region"] == "ca-central-1"
     assert config.config["repositories"] == ["alpha", "beta"]
-    assert config.config["lookback_days"] == 60
 
 
 def test_admin_form_submit_vendor_probe_urls(client, admin):

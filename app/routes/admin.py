@@ -1106,11 +1106,7 @@ def collector_configure_submit(name):
     if name == "git":
         from collectors.git.collector import parse_form_settings
 
-        try:
-            parsed_overrides.update(parse_form_settings(request.form))
-        except ValueError as exc:
-            flash(str(exc), "error")
-            return redirect(url_for("admin.collector_configure_form", name=name))
+        parsed_overrides.update(parse_form_settings(request.form))
 
     if name == "platform":
         services_raw = (request.form.get("services_json") or "").strip()

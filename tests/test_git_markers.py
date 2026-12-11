@@ -40,24 +40,25 @@ def _fetched(cc):
     return [call.kwargs["commitId"] for call in cc.get_commit.call_args_list]
 
 
-def test_a_repository_without_a_marker_checks_the_lookback_window():
+def test_a_repository_without_a_marker_checks_the_head_commit_alone():
     commits = _linear("a", [(1, STRUCTURED), (2, UNSTRUCTURED)])
-    result, _ = _check(commits)
-    assert result.status == "fail"
+    result, cc = _check(commits)
+    assert result.status == "pass"
+    assert result.detail["checked"] == "head_commit"
     assert result.detail["since_commit"] is None
     assert result.detail["head_commit"] == commits[0][0]
     assert result.detail["marker_lost"] is False
-    assert "in the last 30 days" in result.message
+    assert _fetched(cc) == [commits[0][0]]
 
 
 def test_only_the_commits_after_the_marker_are_checked():
     commits = _linear("a", [(1, STRUCTURED), (2, STRUCTURED), (3, UNSTRUCTURED), (4, UNSTRUCTURED)])
     result, cc = _check(commits, marker=commits[2][0])
     assert result.status == "pass"
+    assert result.detail["checked"] == "new_commits"
     assert result.detail["commits"] == 2
     assert result.detail["since_commit"] == commits[2][0]
     assert result.detail["head_commit"] == commits[0][0]
-    assert result.detail["window_start"] is None
     assert f"all 2 commits since {commits[2][0][:7]}" in result.message
     assert commits[3][0] not in _fetched(cc)
 
@@ -115,7 +116,51 @@ def test_a_new_side_branch_dated_before_the_marker_is_still_checked():
     assert result.detail["commits"] == 1
 
 
-def test_a_marker_outside_the_branch_history_checks_the_lookback_window():
+def test_a_commit_undone_and_made_again_is_checked_as_the_new_commit():
+    remade, undone, base, old = "r" * 40, "u" * 40, "b" * 40, "o" * 40
+    commits = [
+        (remade, [base], 1, STRUCTURED),
+        (undone, [base], 2, UNSTRUCTURED),
+        (base, [old], 3, STRUCTURED),
+        (old, [], 40, UNSTRUCTURED),
+    ]
+    result, cc = _check(commits, marker=undone)
+    assert result.status == "pass"
+    assert result.detail["checked"] == "new_commits"
+    assert result.detail["marker_lost"] is False
+    assert result.detail["since_commit"] == undone
+    assert result.detail["commits"] == 1
+    assert f"all 1 commits since {undone[:7]}" in result.message
+    assert old not in _fetched(cc)
+
+
+def test_a_commit_made_again_without_the_sections_fails():
+    remade, undone, base = "r" * 40, "u" * 40, "b" * 40
+    commits = [
+        (remade, [base], 1, UNSTRUCTURED),
+        (undone, [base], 2, STRUCTURED),
+        (base, [], 3, STRUCTURED),
+    ]
+    result, _ = _check(commits, marker=undone)
+    assert result.status == "fail"
+    assert result.detail["failing_commits"] == [remade[:7]]
+
+
+def test_an_undo_alone_brings_no_new_commit():
+    base, undone, old = "b" * 40, "u" * 40, "o" * 40
+    commits = [
+        (base, [old], 3, STRUCTURED),
+        (undone, [base], 2, UNSTRUCTURED),
+        (old, [], 40, UNSTRUCTURED),
+    ]
+    result, cc = _check(commits, marker=undone)
+    assert result.status == "pass"
+    assert result.detail["commits"] == 0
+    assert f"no new commits since {undone[:7]}" in result.message
+    assert old not in _fetched(cc)
+
+
+def test_a_marker_sharing_no_history_with_the_head_checks_the_head_commit_alone():
     commits = _linear("a", [(1, STRUCTURED), (2, UNSTRUCTURED)])
     elsewhere = ("z" * 40)
     session, cc = _fake_codecommit_session(
@@ -123,13 +168,15 @@ def test_a_marker_outside_the_branch_history_checks_the_lookback_window():
         repos={"repo": {**_repo(commits), "commits": commits + [(elsewhere, [], 3, STRUCTURED)]}})
     results = codecommit_checks.check_change_management(session, markers=lambda repository: elsewhere)
     result = {r.check_name: r for r in results}[CHECK]
-    assert result.status == "fail"
+    assert result.status == "pass"
+    assert result.detail["checked"] == "head_commit"
     assert result.detail["marker_lost"] is True
     assert result.detail["since_commit"] is None
-    assert "not in the branch history" in result.message
+    assert result.detail["commits"] == 1
+    assert "shares no history with the head, so the head commit alone is checked" in result.message
 
 
-def test_a_marker_commit_that_no_longer_exists_checks_the_lookback_window():
+def test_a_marker_commit_that_no_longer_exists_checks_the_head_commit_alone():
     commits = _linear("a", [(1, STRUCTURED)])
     session, cc = _fake_codecommit_session(repository_names=["repo"], repos={"repo": _repo(commits)})
     served = cc.get_commit.side_effect
@@ -147,6 +194,7 @@ def test_a_marker_commit_that_no_longer_exists_checks_the_lookback_window():
     result = {r.check_name: r for r in results}[CHECK]
     assert result.status == "pass"
     assert result.detail["marker_lost"] is True
+    assert result.detail["checked"] == "head_commit"
 
 
 def test_an_unreadable_marker_commit_is_an_error_and_records_no_head():
@@ -176,15 +224,17 @@ def test_more_new_commits_than_the_walk_reads_fail_as_incomplete(monkeypatch):
     assert result.detail["head_commit"] == commits[0][0]
 
 
-def test_a_failing_marker_function_checks_the_lookback_window():
-    commits = _linear("a", [(1, STRUCTURED)])
+def test_a_failing_marker_function_checks_the_head_commit_alone():
+    commits = _linear("a", [(1, STRUCTURED), (2, UNSTRUCTURED)])
     session, _ = _fake_codecommit_session(repository_names=["repo"], repos={"repo": _repo(commits)})
 
     def broken(repository):
         raise RuntimeError("database down")
 
     results = codecommit_checks.check_change_management(session, markers=broken)
-    assert {r.check_name: r for r in results}[CHECK].status == "pass"
+    result = {r.check_name: r for r in results}[CHECK]
+    assert result.status == "pass"
+    assert result.detail["checked"] == "head_commit"
 
 
 # ---------------------------------------------------------------------------
@@ -273,7 +323,7 @@ def test_a_long_repository_name_keeps_its_own_marker(config):
 
 def test_the_collector_checks_each_commit_once_across_runs(config):
     """Two runs of the collector: the second checks only what the first has not."""
-    first_commits = _linear("a", [(1, STRUCTURED), (2, UNSTRUCTURED)])
+    first_commits = _linear("a", [(1, UNSTRUCTURED), (2, STRUCTURED)])
     session, _ = _fake_codecommit_session(repository_names=["repo"], repos={"repo": _repo(first_commits)})
     with patch("boto3.Session", return_value=session):
         results = GitCollector(config=config).run()

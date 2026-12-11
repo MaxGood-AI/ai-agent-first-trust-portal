@@ -11,13 +11,12 @@ Configuration (``config.config``, every key optional):
     Repository names left out of the change-management scope: the
     repositories the risk register designates as neither customer-facing
     nor processing customer data.
-``lookback_days``
-    The window of default-branch commits checked, 1 to 365 days (default 30),
-    for a repository with no marker yet.
 
-Each commit is checked once. The marker of a repository is the head commit its
-latest completed run checked, read from that run's stored check result
-(``detail["head_commit"]``); a run checks the commits after it. A run that
+Each commit is checked once, and a run reads only the head of each default
+branch. The marker of a repository is the head commit its latest completed run
+checked, read from that run's stored check result (``detail["head_commit"]``);
+a run checks the commits the head has and the marker has not, and a repository
+with no marker checks its head commit alone. A run that
 ends with an error leaves the marker where it was, and the result of a run
 that finds a commit without the change record stays in the run history as the
 record of that exception. The collector runs when an event queues it
@@ -44,9 +43,6 @@ GIT_CODECOMMIT_REQUIRED_PERMISSIONS = [
     "codecommit:GetCommit",
 ]
 
-DEFAULT_LOOKBACK_DAYS = 30
-MAX_LOOKBACK_DAYS = 365
-
 
 def name_list(value) -> list[str] | None:
     """Return a list of repository names, or ``None`` when ``value`` is not one."""
@@ -68,34 +64,14 @@ def parse_form_settings(form: Mapping[str, str]) -> dict:
 
     ``repositories`` and ``exclude_repositories`` are one name per line;
     each is set only when its field is present, a blank ``repositories``
-    becoming ``None`` (every repository). A blank ``lookback_days`` leaves the
-    setting as it is. Raises ``ValueError`` with an administrator-facing
-    message for a ``lookback_days`` that is not a whole number from 1 to 365.
+    becoming ``None`` (every repository).
     """
     settings: dict = {}
     if "repositories" in form:
         settings["repositories"] = _lines(form.get("repositories")) or None
     if "exclude_repositories" in form:
         settings["exclude_repositories"] = _lines(form.get("exclude_repositories"))
-    lookback = (form.get("lookback_days") or "").strip()
-    if lookback:
-        days = _lookback_days(lookback)
-        if days is None:
-            raise ValueError(f"lookback_days must be a whole number from 1 to {MAX_LOOKBACK_DAYS}")
-        settings["lookback_days"] = days
     return settings
-
-
-def _lookback_days(value) -> int | None:
-    if value is None:
-        return DEFAULT_LOOKBACK_DAYS
-    if isinstance(value, bool):
-        return None
-    try:
-        days = int(value)
-    except (TypeError, ValueError):
-        return None
-    return days if 1 <= days <= MAX_LOOKBACK_DAYS else None
 
 
 def stored_marker(config_id: str | None, repository: str) -> str | None:
@@ -161,14 +137,11 @@ class GitCollector(BaseCollector):
 
         repositories = name_list(config_dict.get("repositories"))
         exclude_repositories = name_list(config_dict.get("exclude_repositories"))
-        lookback_days = _lookback_days(config_dict.get("lookback_days"))
         problems = []
         if repositories is None:
             problems.append("repositories must be a list of repository names")
         if exclude_repositories is None:
             problems.append("exclude_repositories must be a list of repository names")
-        if lookback_days is None:
-            problems.append(f"lookback_days must be a whole number from 1 to {MAX_LOOKBACK_DAYS}")
         if problems:
             return [
                 CheckResult(
@@ -202,7 +175,6 @@ class GitCollector(BaseCollector):
                 session,
                 repositories=repositories,
                 exclude_repositories=exclude_repositories,
-                lookback_days=lookback_days,
                 markers=lambda repository: stored_marker(getattr(self.config, "id", None), repository),
             )
         )
