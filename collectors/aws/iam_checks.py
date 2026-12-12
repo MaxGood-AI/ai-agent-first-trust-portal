@@ -24,11 +24,12 @@ today UTC, or inactive) or changed ``job_role`` after the key was created
 ``old_values.job_role`` and ``new_values.job_role`` are the stored values or
 their keyed digests: two values compare equal exactly when the job roles do; an
 empty old value is a first assignment, not a change); or GuardDuty, in the
-collector's region, holds a non-archived ``AccessKey`` finding that is not a
-``Policy:`` type, names the key id or user name and was updated after the key
+collector's region, holds a non-archived ``AccessKey`` finding that is neither a
+``Policy:`` type nor a sample finding, names the key id or user name and was updated after the key
 was created. Without a GuardDuty detector the check reports an error.
 """
 
+import json
 import logging
 from datetime import date, datetime, timezone
 from typing import Any
@@ -307,15 +308,33 @@ def _guardduty_findings(session: Any, region: str | None) -> list[dict]:
     return found
 
 
+def _is_sample_finding(finding: dict) -> bool:
+    """True for a GuardDuty sample finding (``service.additionalInfo.sample`` is true).
+
+    The API gives ``AdditionalInfo`` either as an object holding ``sample`` or as ``{"Value": "<JSON>"}``.
+    """
+    info = (finding.get("Service") or {}).get("AdditionalInfo") or {}
+    if isinstance(info, dict) and isinstance(info.get("Value"), str):
+        try:
+            parsed = json.loads(info["Value"])
+        except ValueError:
+            parsed = {}
+        info = parsed if isinstance(parsed, dict) else {}
+    return isinstance(info, dict) and info.get("sample") in (True, "true")
+
+
 def _compromise_findings(findings: list[dict], key: dict) -> list[dict]:
-    """The findings that mark ``key`` (a list_access_keys entry) as suspected compromised."""
+    """The findings that mark ``key`` (a list_access_keys entry) as suspected compromised.
+
+    Sample findings (GuardDuty's ``CreateSampleFindings``, which the exercises produce) are not compromise.
+    """
     created = _utc(key["CreateDate"])
     hits = []
     for finding in findings:
         resource = finding.get("Resource") or {}
         details = resource.get("AccessKeyDetails") or {}
         if (resource.get("ResourceType") != "AccessKey" or (finding.get("Service") or {}).get("Archived")
-                or str(finding.get("Type", "")).startswith("Policy:")):
+                or str(finding.get("Type", "")).startswith("Policy:") or _is_sample_finding(finding)):
             continue
         if key["AccessKeyId"] != details.get("AccessKeyId") and key["UserName"] != details.get("UserName"):
             continue

@@ -1,8 +1,8 @@
 # Deploying the trust portal on AWS
 
 Two CloudFormation templates run the portal on Amazon Lightsail. Both deploy
-with the AWS CLI v2 alone (`aws cloudformation deploy`, no S3 staging bucket,
-no CDK or Terraform); the scripts also need `jq` and `curl`.
+with the AWS CLI v2 alone (`aws cloudformation deploy`, no CDK or Terraform;
+the core template uploads through a bucket you own for deployment artifacts); the scripts also need `jq` and `curl`.
 
 - `deploy/aws/trust-portal.yaml` — the **core stack**: everything the portal
   needs to run. Adopters without CI/CD deploy only this one and use
@@ -97,7 +97,12 @@ to the stack's region.
 
 Parameters go in JSON files of the form
 `[{"ParameterKey": "OrgPrefix", "ParameterValue": "acme"}, …]`; see each
-template's `Parameters` for every key and its default. Leave `AttachCustomDomain`,
+template's `Parameters` for every key and its default. The core template is
+larger than the 51,200 bytes `aws cloudformation deploy` sends inline, so each
+core-stack deploy uploads it first with `--s3-bucket <artifact bucket>
+--s3-prefix cloudformation`; `<artifact bucket>` is a bucket you own for
+deployment artifacts (the pipeline stack's `ArtifactBucketName` output
+qualifies). Leave `AttachCustomDomain`,
 `AccessKeySerial`, `EvidenceErasurePrincipalArn`, `EvidenceErasureObjectKey`, `EvidenceWriterPrincipalArns` and `WitnessArmed` out of the
 main files: a later step overrides only that key, and the other values carry
 over.
@@ -107,7 +112,7 @@ over.
 
    ```bash
    aws cloudformation deploy --region <region> --stack-name <core stack> \
-     --template-file deploy/aws/trust-portal.yaml \
+     --template-file deploy/aws/trust-portal.yaml --s3-bucket <artifact bucket> --s3-prefix cloudformation \
      --capabilities CAPABILITY_NAMED_IAM \
      --parameter-overrides file://<core-parameters.json>
    ```
@@ -127,7 +132,7 @@ over.
 
    ```bash
    aws cloudformation deploy --region <region> --stack-name <core stack> \
-     --template-file deploy/aws/trust-portal.yaml --capabilities CAPABILITY_NAMED_IAM \
+     --template-file deploy/aws/trust-portal.yaml --s3-bucket <artifact bucket> --s3-prefix cloudformation --capabilities CAPABILITY_NAMED_IAM \
      --parameter-overrides file://<attach-domain.json>
    ```
 
@@ -351,7 +356,7 @@ metadata, the redaction gate for decision logs, import and verification) is
 
      ```bash
      aws cloudformation deploy --region <region> --stack-name <core stack> \
-       --template-file deploy/aws/trust-portal.yaml --capabilities CAPABILITY_NAMED_IAM \
+       --template-file deploy/aws/trust-portal.yaml --s3-bucket <artifact bucket> --s3-prefix cloudformation --capabilities CAPABILITY_NAMED_IAM \
        --parameter-overrides file://<writer-principals.json>
      ```
 
@@ -579,7 +584,7 @@ evidence run follows step 6.
 
    ```bash
    aws cloudformation deploy --region <region> --stack-name <core stack> \
-     --template-file deploy/aws/trust-portal.yaml --capabilities CAPABILITY_NAMED_IAM \
+     --template-file deploy/aws/trust-portal.yaml --s3-bucket <artifact bucket> --s3-prefix cloudformation --capabilities CAPABILITY_NAMED_IAM \
      --parameter-overrides file://<erasure-principal.json>
    ```
 

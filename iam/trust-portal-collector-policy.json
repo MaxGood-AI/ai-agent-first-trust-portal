@@ -63,6 +63,39 @@
       "Resource": "*"
     },
     {
+      "Sid": "TrustPortalCollectorExerciseRead",
+      "Effect": "Allow",
+      "Action": [
+        "backup:DescribeRestoreJob",
+        "backup:ListRecoveryPointsByBackupVault",
+        "backup:DescribeBackupVault",
+        "cloudtrail:LookupEvents",
+        "cloudwatch:GetMetricStatistics",
+        "rds:DescribeDBSnapshots",
+        "s3:ListBucketVersions",
+        "s3:GetLifecycleConfiguration",
+        "states:DescribeExecution",
+        "states:GetExecutionHistory",
+        "cloudformation:ListStacks",
+        "tag:GetResources",
+        "ecs:DescribeServices",
+        "ecs:DescribeTaskDefinition",
+        "ecr:DescribeImages",
+        "secretsmanager:ListSecrets",
+        "logs:DescribeLogGroups",
+        "events:DescribeRule",
+        "events:ListTargetsByRule",
+        "sns:ListSubscriptionsByTopic",
+        "sns:GetSubscriptionAttributes",
+        "guardduty:GetDetector",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:GetRole",
+        "lambda:GetFunctionConfiguration"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "TrustPortalCollectorCodeCommitList",
       "Effect": "Allow",
       "Action": [
@@ -76,7 +109,8 @@
       "Action": [
         "codecommit:GetRepository",
         "codecommit:GetBranch",
-        "codecommit:GetCommit"
+        "codecommit:GetCommit",
+        "codecommit:GetFile"
       ],
       "Resource": "*"
     }

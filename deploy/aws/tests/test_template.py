@@ -6,7 +6,8 @@ These tests keep the core template's inline Lambda code equal to
 deploy/aws/lambdas/*.py and its collector statements equal to
 iam/trust-portal-collector-policy.json, keep every import matched by an export
 and the deploy role scoped to the core stack's resources, keep both templates
-small enough for `aws cloudformation deploy` without an S3 bucket, and keep the
+within CloudFormation's limit for a template read from S3, keep every documented
+core-stack deploy command uploading through an S3 bucket, and keep the
 deployment files free of account-specific values.
 """
 import json
@@ -24,8 +25,8 @@ LINES = TEMPLATE.split("\n")
 PIPELINE_LINES = PIPELINE.split("\n")
 DEPLOY_SH = (AWS_DIR / "deploy.sh").read_text()
 
-# `aws cloudformation deploy` sends a template inline only up to this size.
-INLINE_TEMPLATE_LIMIT = 51200
+# CloudFormation's limit for a template it reads from S3 (`--s3-bucket` uploads it first).
+S3_TEMPLATE_LIMIT = 1000000
 
 # Statements the template scopes with parameters instead of copying verbatim.
 SCOPED_SIDS = {"TrustPortalCollectorCodeCommitRepositories"}
@@ -138,9 +139,23 @@ class CollectorPolicyTests(unittest.TestCase):
 
 
 class TemplateShapeTests(unittest.TestCase):
-    def test_both_templates_fit_the_inline_deploy_limit(self):
+    def test_both_templates_fit_the_s3_template_limit(self):
         for text in (TEMPLATE, PIPELINE):
-            self.assertLessEqual(len(text.encode()), INLINE_TEMPLATE_LIMIT)
+            self.assertLessEqual(len(text.encode()), S3_TEMPLATE_LIMIT)
+
+    def test_every_documented_core_stack_deploy_uploads_through_s3(self):
+        """The core template exceeds the inline limit, so each documented deploy command carries --s3-bucket."""
+        found = 0
+        for path in sorted(REPO.rglob("*.md")):
+            if any(part in ("node_modules", ".git") for part in path.parts):
+                continue
+            text = path.read_text().replace("\\\n", " ")
+            for line in text.split("\n"):
+                if "aws cloudformation deploy" in line and "trust-portal.yaml" in line:
+                    found += 1
+                    self.assertIn("--s3-bucket", line, str(path))
+                    self.assertIn("--s3-prefix", line, str(path))
+        self.assertGreater(found, 0)
 
     def test_every_bucket_policy_of_a_retained_bucket_is_retained(self):
         """Deleting the stack, or replacing the policy, never strips a retained bucket of its denials."""

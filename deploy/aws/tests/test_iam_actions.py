@@ -49,6 +49,32 @@ OPERATION_ACTIONS = {
     ("iam", "get_account_password_policy"): "iam:GetAccountPasswordPolicy",
     ("iam", "get_login_profile"): "iam:GetLoginProfile",
     ("rds", "describe_db_instances"): "rds:DescribeDBInstances",
+    # Exercise checks (collectors/aws/*_checks.py, docs/aws-exercise-checks.md).
+    ("rds", "describe_db_snapshots"): "rds:DescribeDBSnapshots",
+    ("guardduty", "get_detector"): "guardduty:GetDetector",
+    ("backup", "describe_restore_job"): "backup:DescribeRestoreJob",
+    ("backup", "list_restore_jobs"): "backup:ListRestoreJobs",
+    ("backup", "list_recovery_points_by_backup_vault"): "backup:ListRecoveryPointsByBackupVault",
+    ("backup", "describe_backup_vault"): "backup:DescribeBackupVault",
+    ("cloudtrail", "lookup_events"): "cloudtrail:LookupEvents",
+    ("cloudwatch", "get_metric_statistics"): "cloudwatch:GetMetricStatistics",
+    ("stepfunctions", "describe_execution"): "states:DescribeExecution",
+    ("stepfunctions", "get_execution_history"): "states:GetExecutionHistory",
+    ("cloudformation", "list_stacks"): "cloudformation:ListStacks",
+    ("resourcegroupstaggingapi", "get_resources"): "tag:GetResources",
+    ("ecs", "describe_services"): "ecs:DescribeServices",
+    ("ecs", "describe_task_definition"): "ecs:DescribeTaskDefinition",
+    ("ecr", "describe_images"): "ecr:DescribeImages",
+    ("secretsmanager", "list_secrets"): "secretsmanager:ListSecrets",
+    ("logs", "describe_log_groups"): "logs:DescribeLogGroups",
+    ("events", "describe_rule"): "events:DescribeRule",
+    ("events", "list_targets_by_rule"): "events:ListTargetsByRule",
+    ("sns", "list_subscriptions_by_topic"): "sns:ListSubscriptionsByTopic",
+    ("sns", "get_subscription_attributes"): "sns:GetSubscriptionAttributes",
+    ("iam", "list_role_policies"): "iam:ListRolePolicies",
+    ("iam", "list_attached_role_policies"): "iam:ListAttachedRolePolicies",
+    ("iam", "get_role"): "iam:GetRole",
+    ("lambda", "get_function_configuration"): "lambda:GetFunctionConfiguration",
     ("s3", "list_buckets"): "s3:ListAllMyBuckets",
     ("s3", "get_bucket_encryption"): "s3:GetEncryptionConfiguration",
     ("s3", "get_bucket_replication"): "s3:GetReplicationConfiguration",
@@ -75,6 +101,7 @@ OPERATION_ACTIONS = {
     # Evidence store reads (app/services/evidence_store/). HeadObject returns a version's
     # Object Lock mode and retain-until date only to a caller holding s3:GetObjectRetention.
     ("s3", "head_object"): ("s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectRetention"),
+    ("s3", "get_object_retention"): "s3:GetObjectRetention",
     ("s3", "get_object_lock_configuration"): "s3:GetBucketObjectLockConfiguration",
     # The portal checks the bucket policy's denials and that no lifecycle rule expires or
     # transitions an object; GetBucketLifecycleConfiguration is authorized by s3:GetLifecycleConfiguration.
@@ -140,6 +167,32 @@ def to_actions(operations):
     return actions
 
 
+# The exercise checks read the evidence store's objects with the runtime role's evidence-bucket statement
+# (`ReadEvidenceVersions` in the template), never with a grant on every bucket in the generic policy file.
+EVIDENCE_OBJECT_ACTIONS = {"s3:GetObject", "s3:GetObjectVersion", "s3:GetObjectRetention"}
+EXERCISE_EVIDENCE_SOURCE = REPO / "collectors" / "aws" / "exercise_evidence.py"
+# exercise_evidence.py receives its clients as parameters named after their service.
+EXERCISE_EVIDENCE_CLIENTS = {"s3": "s3", "cloudtrail": "cloudtrail", "codecommit": "codecommit"}
+
+
+def exercise_evidence_operations():
+    """Return {(service, operation)} the shared exercise module calls on the clients it receives."""
+    tree = ast.parse(EXERCISE_EVIDENCE_SOURCE.read_text(), str(EXERCISE_EVIDENCE_SOURCE))
+    operations = set()
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            names.append(node.func)
+            # retry(client.method, ...) passes the method without calling it
+        if isinstance(node, ast.Call):
+            names.extend(arg for arg in node.args if isinstance(arg, ast.Attribute))
+        for attribute in names:
+            receiver = ast.unparse(attribute.value)
+            if receiver in EXERCISE_EVIDENCE_CLIENTS:
+                operations.add((EXERCISE_EVIDENCE_CLIENTS[receiver], attribute.attr))
+    return operations
+
+
 def policy_actions(policy):
     return {action for statement in policy["Statement"] for action in statement["Action"]}
 
@@ -153,8 +206,28 @@ def template_statement_actions(sid):
 
 class CollectorPolicyMatchesCodeTests(unittest.TestCase):
     def test_collector_policy_grants_exactly_what_the_collectors_call(self):
-        called = to_actions(called_operations(COLLECTOR_SOURCES))
-        self.assertEqual(policy_actions(POLICY), called)
+        called = to_actions(called_operations(COLLECTOR_SOURCES) | exercise_evidence_operations())
+        self.assertEqual(policy_actions(POLICY), called - EVIDENCE_OBJECT_ACTIONS)
+
+    def test_the_generic_policy_never_grants_evidence_object_reads(self):
+        self.assertEqual(policy_actions(POLICY) & EVIDENCE_OBJECT_ACTIONS, set())
+        self.assertLessEqual(EVIDENCE_OBJECT_ACTIONS, runtime_s3_allows("EvidenceBucket"))
+        self.assertNotIn("s3:GetObject*", policy_actions(POLICY))
+
+    def test_exercise_checks_use_the_store_reads_the_scan_sees(self):
+        operations = exercise_evidence_operations()
+        for operation in (("s3", "list_object_versions"), ("s3", "head_object"), ("s3", "get_object"),
+                          ("s3", "get_object_retention"), ("cloudtrail", "lookup_events"),
+                          ("codecommit", "get_file")):
+            self.assertIn(operation, operations)
+        self.assertTrue(to_actions(operations) - EVIDENCE_OBJECT_ACTIONS <= policy_actions(POLICY))
+
+    def test_every_exercise_action_is_in_the_collectors_required_permissions(self):
+        from collectors.aws.collector import AWS_REQUIRED_PERMISSIONS
+        exercise = {action for statement in POLICY["Statement"] if statement["Sid"].endswith("ExerciseRead")
+                    for action in statement["Action"]} | {"codecommit:GetFile"}
+        self.assertLessEqual(exercise, set(AWS_REQUIRED_PERMISSIONS))
+        self.assertLessEqual(set(AWS_REQUIRED_PERMISSIONS), policy_actions(POLICY))
 
     def test_git_source_statement_grants_exactly_what_the_provider_calls(self):
         called = to_actions(provider_operations())
@@ -370,10 +443,12 @@ class ActionNameTests(unittest.TestCase):
             self.assertNotIn(action, NOT_IAM_ACTIONS, action)
 
     def test_runtime_role_holds_no_unused_service_reads(self):
-        for prefix in ("ec2:", "elasticloadbalancing:", "ecs:", "elasticache:", "acm:", "kms:List", "kms:Get"):
+        for prefix in ("ec2:", "elasticloadbalancing:", "elasticache:", "acm:", "kms:List", "kms:Get"):
             for action in policy_actions(POLICY):
                 self.assertFalse(action.startswith(prefix), action)
-        self.assertNotIn("ecs:DescribeTaskDefinition", ALL_TEMPLATES)
+        # The exercise checks' rebuildability audit reads two ECS operations and nothing else of ECS.
+        self.assertEqual({a for a in policy_actions(POLICY) if a.startswith("ecs:")},
+                         {"ecs:DescribeServices", "ecs:DescribeTaskDefinition"})
 
 
 if __name__ == "__main__":

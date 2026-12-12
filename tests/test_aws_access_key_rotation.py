@@ -252,6 +252,21 @@ def test_archived_policy_and_other_resource_findings_are_ignored(app_ctx):
 
 
 @mock_aws
+def test_sample_findings_are_ignored(app_ctx):
+    _member()
+    iam = boto3.client("iam", region_name="us-east-1")
+    key = _user(iam, email="pat@example.com")
+    as_object = _finding(key_id=key)
+    as_object["Service"]["AdditionalInfo"] = {"sample": True}
+    as_value = _finding(user="svc")
+    as_value["Service"]["AdditionalInfo"] = {"Value": '{"sample":true}', "Type": "default"}
+    assert _statuses(_run([as_object, as_value])) == {key: "pass"}
+    real = _finding(key_id=key)
+    real["Service"]["AdditionalInfo"] = {"Value": '{"sample":false}', "Type": "default"}
+    assert _statuses(_run([real])) == {key: "fail"}
+
+
+@mock_aws
 def test_no_detector_is_an_error_not_a_pass(app_ctx):
     _member()
     iam = boto3.client("iam", region_name="us-east-1")

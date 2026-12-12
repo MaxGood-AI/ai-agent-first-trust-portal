@@ -1,14 +1,23 @@
 """AWS v2 collector — dispatches to per-service check modules.
 
 This is a thin dispatcher. All SOC 2 evidence-producing logic lives in the
-per-service modules (iam_checks, s3_checks, rds_checks, cloudtrail_checks).
+per-service modules (iam_checks, s3_checks, rds_checks, cloudtrail_checks) and the
+exercise checks (restore_checks, dr_checks, incident_exercise_checks).
 Add a new module and include its functions in ``CHECK_FUNCTIONS`` to extend
 coverage.
 """
 
 import logging
 
-from collectors.aws import cloudtrail_checks, iam_checks, rds_checks, s3_checks
+from collectors.aws import (
+    cloudtrail_checks,
+    dr_checks,
+    iam_checks,
+    incident_exercise_checks,
+    rds_checks,
+    restore_checks,
+    s3_checks,
+)
 from collectors.base import BaseCollector, CheckResult
 
 logger = logging.getLogger(__name__)
@@ -42,6 +51,36 @@ AWS_REQUIRED_PERMISSIONS = [
     # CloudTrail
     "cloudtrail:DescribeTrails",
     "cloudtrail:GetTrailStatus",
+    # Exercise checks (docs/aws-exercise-checks.md). Reading the evidence store's objects
+    # (s3:GetObject, s3:GetObjectVersion, s3:GetObjectRetention) is granted by the deployment on the
+    # store bucket only, so those actions are not listed here.
+    "backup:DescribeRestoreJob",
+    "backup:ListRecoveryPointsByBackupVault",
+    "backup:DescribeBackupVault",
+    "cloudtrail:LookupEvents",
+    "cloudwatch:GetMetricStatistics",
+    "rds:DescribeDBSnapshots",
+    "s3:ListBucketVersions",
+    "s3:GetLifecycleConfiguration",
+    "states:DescribeExecution",
+    "states:GetExecutionHistory",
+    "cloudformation:ListStacks",
+    "tag:GetResources",
+    "ecs:DescribeServices",
+    "ecs:DescribeTaskDefinition",
+    "ecr:DescribeImages",
+    "secretsmanager:ListSecrets",
+    "logs:DescribeLogGroups",
+    "events:DescribeRule",
+    "events:ListTargetsByRule",
+    "sns:ListSubscriptionsByTopic",
+    "sns:GetSubscriptionAttributes",
+    "guardduty:GetDetector",
+    "iam:ListRolePolicies",
+    "iam:ListAttachedRolePolicies",
+    "iam:GetRole",
+    "lambda:GetFunctionConfiguration",
+    "codecommit:GetFile",
 ]
 
 
@@ -61,6 +100,9 @@ CHECK_FUNCTIONS = [
 SETTINGS_CHECK_FUNCTIONS = [
     iam_checks.check_access_key_age_for,
     iam_checks.check_access_key_rotation_events,
+    restore_checks.check_restore_exercise,
+    dr_checks.check_dr_exercise,
+    incident_exercise_checks.check_incident_exercise,
 ]
 
 
